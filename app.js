@@ -1,4 +1,8 @@
 const WEB=window.PANEL;const{RUB,LVIDX,TPL_F2}=window.PANEL_DATA;
+/* Fase 3 (decisión de la docente, 6-12-2026): evidencias, formato y tiempo, y documentación en Git se marcan una vez por equipo y valen para todos los integrantes; los demás indicadores siguen por integrante. Se reconocen por su texto porque el panel numera la Fase 3 del 1 al 7. */
+(function(){const e=RUB&&RUB.f3;if(!e||!Array.isArray(e.ind))return;const eq=e.ind.filter(i=>/\bevidencias\b|formato/i.test(String(i.t)));
+  if(eq.length!==3||eq.reduce((a,i)=>a+i.w,0)!==50)return;eq.forEach(i=>{i.scope='g'});
+  e.how=`Los indicadores ${eq.map(i=>i.n).join(', ').replace(/, (\d+)$/,' y $1')} se marcan una vez por equipo (50 puntos) y valen para todos los integrantes; los demás se evalúan por integrante (50 puntos). La nota de cada integrante suma ambos puntajes. La nota final pondera 70% el docente de la asignatura y 30% la comisión.`})();
 const LV=['CL','L','LI','NL'];
 const LVN={CL:'Completamente logrado',L:'Logrado',LI:'Logro incipiente',NL:'No logrado'};
 const MULT={CL:1,L:.6,LI:.3,NL:0};
@@ -45,8 +49,9 @@ function calc(doc,tm,ev){ev=ev||EV();const g=(doc&&doc.g)||{},m=(doc&&doc.m)||{}
   res.g={pts:half(gp),max:gmax,done:gdone===gi.length,nota:gi.length&&gdone===gi.length?nota(half(gp),gmax):null};
   res.set+=gdone;res.total+=gi.length;
   (tm.members||[]).forEach(mb=>{const lm=m[mb.id]||{};let p=0,d=0;pi.forEach(i=>{if(lm[i.n]){p+=i.w*MULT[lm[i.n]];d++}});
-    res.set+=d;res.total+=pi.length;const done=d===pi.length;const o={pts:half(p),max:pmax,done,nota:done?nota(half(p),pmax):null,final:null};
-    if(ev.id==='f2'){if(done&&res.g.done)o.final=ev.gw*res.g.nota+ev.iw*o.nota}else o.final=o.nota;
+    res.set+=d;res.total+=pi.length;const done=d===pi.length;const o={pts:half(p),max:pmax,done,nota:done?nota(half(p),pmax):null,final:null,tot:half(gp+p),totMax:gmax+pmax};
+    if(ev.id==='f2'){if(done&&res.g.done)o.final=ev.gw*res.g.nota+ev.iw*o.nota}
+    else if(gi.length){if(done&&res.g.done)o.final=nota(o.tot,o.totMax)}else o.final=o.nota;
     res.members[mb.id]=o});
   res.complete=res.set===res.total&&res.total>0;return res}
 function consolidated(tm,ev){ev=ev||EV();const out={};const per={};
@@ -336,7 +341,7 @@ function renderRubric(){renderRubHead();const t=team(),el=$('#tab-rubrica');if(!
   const e=EV(),d=mine(),c=calc(d,t),dis=S.readOnly||d.closed,sg=S.sugg;
   let top=`<section class="card pad scorebar"><div><div class="eyebrow">${esc(seatName(seat()))} · ${c.set} de ${c.total} niveles${d.closed?' · evaluación cerrada':''}</div>
     <div class="row" style="gap:16px;margin-top:4px">${e.id==='f2'?`<span>Grupal <span class="big nota ${notaCls(c.g.nota)}">${fmt1(c.g.nota)}</span> <span class="hint">${c.g.pts}/${c.g.max} pts</span></span>`:''}
-    ${t.members.map(m=>{const x=c.members[m.id];return`<span>${esc(first(m.name))} <span class="big nota ${notaCls(x.final)}">${fmt1(x.final)}</span>${e.id==='f2'?` <span class="hint">ind. ${fmt1(x.nota)}</span>`:` <span class="hint">${x.pts}/${x.max}</span>`}</span>`}).join('')}</div></div>
+    ${t.members.map(m=>{const x=c.members[m.id];return`<span>${esc(first(m.name))} <span class="big nota ${notaCls(x.final)}">${fmt1(x.final)}</span>${e.id==='f2'?` <span class="hint">ind. ${fmt1(x.nota)}</span>`:` <span class="hint">${x.tot}/${x.totMax}</span>`}</span>`}).join('')}</div></div>
     <div class="row">${S.sample?`<button class="btn primary" data-act="suggest" ${S.suggBusy||dis?'disabled':''}>${S.suggBusy?'Claude está revisando… puede tardar un minuto':'Sugerir niveles y comentarios con Claude'}</button>`:''}</div></section>`;
   if(S.suggErr)top+=`<div class="banner">${esc(S.suggErr)}</div>`;
   let h=`<section class="card pad"><span class="hint">${esc(e.how)} CL = completamente logrado (100%), L = logrado (60%), LI = logro incipiente (30%), NL = no logrado (0%). Al pedir la sugerencia, Claude deja marcado su nivel con el comentario que lo justifica; cámbialo cuando no estés de acuerdo.</span>`;
@@ -458,7 +463,7 @@ function renderCurso(){const el=$('#tab-curso');const e=EV(),f2=e.id==='f2';
   put(el,h)}
 function csv(){const e=EV();const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;const rows=[['Equipo','Proyecto','Sección','Integrante','Evaluador','Estado',...e.ind.map(i=>'Ind '+i.n),'Puntaje grupal','Nota grupal','Puntaje individual','Nota individual','Nota evaluador','Nota final']];
   [...S.teams].sort((a,b)=>a.n-b.n).forEach(t=>{const co=consolidated(t);S.seats.forEach(s=>{const d=S.evalDocs[evalId(s.id,t.id)];if(!d||!co.per[s.id])return;const c=co.per[s.id];
-    t.members.forEach(m=>{const x=c.members[m.id];rows.push([t.n,t.name,t.section,m.name,s.name||s.label,d.closed?'Cerrada':'En curso',...e.ind.map(i=>i.scope==='g'?((d.g||{})[i.n]||''):(((d.m||{})[m.id]||{})[i.n]||'')),e.id==='f2'?c.g.pts:'',e.id==='f2'?fmt1(c.g.nota):'',x.pts,fmt1(x.nota),fmt1(x.final),fmt1(co.members[m.id].final)])})})});
+    t.members.forEach(m=>{const x=c.members[m.id];rows.push([t.n,t.name,t.section,m.name,s.name||s.label,d.closed?'Cerrada':'En curso',...e.ind.map(i=>i.scope==='g'?((d.g||{})[i.n]||''):(((d.m||{})[m.id]||{})[i.n]||'')),c.g.max?c.g.pts:'',c.g.max?fmt1(c.g.nota):'',x.pts,fmt1(x.nota),fmt1(x.final),fmt1(co.members[m.id].final)])})})});
   return'﻿'+rows.map(r=>r.map(q).join(';')).join('\r\n')}
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);if(btn){const o=btn.textContent;btn.textContent='Copiado';setTimeout(()=>btn.textContent=o,1400)}}
   catch(e){const ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;inset:10% 10% auto;height:60%;z-index:99';document.body.append(ta);ta.select();ta.addEventListener('blur',()=>ta.remove())}}
