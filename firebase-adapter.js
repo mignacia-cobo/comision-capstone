@@ -15,7 +15,8 @@
   /* motores de Claude: clave de API (ENG) y puente local con Claude Code (BR) */
   const ENG = { key: '', scope: 'asks' };
   const BR = { url: CFG.puente || 'http://127.0.0.1:8765', on: lsGet('bridge') === '1', ok: false, info: null };
-  const ownEngine = () => (ENG.key && ENG.scope === 'all') ? 'api' : (BR.on && BR.ok ? 'local' : 'manual');
+  /* con una clave guardada, las consultas de la docente también se responden directo (15-12-2026: pidió no copiar y pegar); el puente local, si está activo, tiene prioridad */
+  const ownEngine = () => (BR.on && BR.ok) ? 'local' : (ENG.key ? 'api' : 'manual');
   const askEngine = () => ENG.key ? 'api' : (BR.on && BR.ok ? 'local' : 'manual');
   function engClass() { const b = document.body; [...b.classList].filter(c => c.startsWith('eng-')).forEach(c => b.classList.remove(c)); if (window.PANEL) b.classList.add('eng-' + window.PANEL.engine); }
   async function ping(ms) {
@@ -57,10 +58,11 @@
   async function importSeed(file, onStep) {
     let j;
     try { j = JSON.parse(await file.text()); } catch (e) { throw new Error('El archivo no es un JSON válido.'); }
-    if (!j || (j.format !== 'capstone-panel-datos' && j.format !== 'capstone-panel-f3')) throw new Error('Este archivo no es un archivo de datos del panel.');
+    if (!j || !['capstone-panel-datos', 'capstone-panel-f3', 'capstone-panel-f3b'].includes(j.format)) throw new Error('Este archivo no es un archivo de datos del panel.');
     const ops = [];
     /* expedientes de la Fase 3: se agregan al expediente de cada equipo sin tocar lo que ya tiene (informe y presentación de la Fase 2, revisiones) */
-    if (j.format === 'capstone-panel-f3') {
+    if (j.format === 'capstone-panel-f3' || j.format === 'capstone-panel-f3b') {
+      for (const [id, d] of Object.entries(j.teams || {})) ops.push(['Equipo ' + id, () => db.doc('teams/' + id).set(d, { merge: true })]);
       for (const [id, d] of Object.entries(j.dossiers || {})) if (d && d.f3) ops.push(['Expediente de Fase 3 ' + id, () => db.doc('dossiers/' + id).set({ f3: d.f3 }, { merge: true })]);
       let k = 0; for (const [label, run] of ops) { onStep && onStep(++k, ops.length, label); await run(); }
       return ops.length;
@@ -137,7 +139,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215d';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215f';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -245,9 +247,9 @@
         <label class="field"><input type="checkbox" id="mBridge" ${BR.on ? 'checked' : ''}> Usar Claude Code de este computador</label>
         <div class="row"><button class="btn sm" id="mBridgeTest">Probar conexión</button><span class="hint" id="mBridgeMsg" aria-live="polite">${BR.on ? (BR.ok ? 'Conectado' + (BR.info && BR.info.claude ? ': ' + esc(BR.info.claude) : '') : 'No se detecta el puente.') : 'Desactivado.'}</span></div></div>
       <div class="stack" style="gap:8px"><b>Clave de la API para la comisión</b>
-        <span class="hint">${!ENG.key ? 'Con una clave de la API de Anthropic (se crea en console.anthropic.com y se paga por uso: centavos por consulta) las consultas de la comisión se responden solas apenas llegan. La clave se guarda en tu proyecto de Firebase y solo tú puedes leerla.' : ENG.scope === 'all' ? 'Activa: la clave responde todas las consultas, también las tuyas.' : 'Activa: la clave responde sola las consultas de la comisión. Lo tuyo no usa la clave.'}</span>
-        <label class="field"><input type="radio" name="mScope" value="asks" ${ENG.scope !== 'all' ? 'checked' : ''}> Usar la clave solo para las consultas de la comisión</label>
-        <label class="field"><input type="radio" name="mScope" value="all" ${ENG.scope === 'all' ? 'checked' : ''}> Usar la clave para todo</label>
+        <span class="hint">${!ENG.key ? 'Con una clave de la API de Anthropic (se crea en console.anthropic.com y se paga por uso: centavos por consulta) las consultas de la comisión se responden solas apenas llegan. La clave se guarda en tu proyecto de Firebase y solo tú puedes leerla.' : 'Activa: la clave responde directo tus consultas y las de la comisión, sin copiar y pegar.'}</span>
+        <label class="field" hidden><input type="radio" name="mScope" value="asks" ${ENG.scope !== 'all' ? 'checked' : ''}> Usar la clave solo para las consultas de la comisión</label>
+        <label class="field" hidden><input type="radio" name="mScope" value="all" ${ENG.scope === 'all' ? 'checked' : ''}> Usar la clave para todo</label>
         <div class="row"><input type="password" id="mKey" placeholder="sk-ant-…" autocomplete="off" aria-label="Clave de la API de Anthropic" style="flex:1 1 220px"><button class="btn" id="mKeySave">Guardar</button>${ENG.key ? '<button class="btn ghost" id="mKeyDel">Quitar clave</button>' : ''}</div>
         <span class="hint" id="mKeyMsg" aria-live="polite"></span></div>
       <div class="row" style="justify-content:space-between"><span class="hint">${esc(window.PANEL.email)}</span><span class="row"><button class="btn" id="mOut">Cerrar sesión</button><button class="btn" id="mX">Volver al panel</button></span></div>`);

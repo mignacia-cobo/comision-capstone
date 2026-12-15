@@ -108,7 +108,8 @@ function rich(t){const L=String(t||'').split('\n');let h='',list=null,tb=null;co
   const ct=()=>{if(!tb)return;const rows=tb.filter(r=>!r.every(c=>/^:?-{2,}:?$/.test(c)||!c));tb=null;if(!rows.length)return;
     const cols=Math.max(...rows.map(r=>r.length));
     if(cols<=2)h+=`<div class="defs">${rows.map(r=>r.length<2||!r[1]?`<div class="def one">${inl(r[0])}</div>`:(r[0]?`<div class="def"><div class="dt">${inl(r[0])}</div><div class="dd">${inl(r[1])}</div></div>`:`<div class="def one">${inl(r[1])}</div>`)).join('')}</div>`;
-    else h+=`<div class="tblw"><table class="doc">${rows.map((r,i)=>`<tr>${r.map(c=>i?`<td>${inl(c)}</td>`:`<th>${inl(c)}</th>`).join('')}</tr>`).join('')}</table></div>`};
+    else{const head=rows[0].length===cols&&rows[0].every(c=>c.length<=60);
+      h+=`<div class="tblw"><table class="doc${cols>=6?' wide':''}">${rows.map((r,i)=>r.length===1?`<tr><td class="span" colspan="${cols}">${inl(r[0])}</td></tr>`:`<tr>${r.concat(Array(Math.max(0,cols-r.length)).fill('')).map(c=>!i&&head?`<th>${inl(c)}</th>`:`<td>${inl(c)}</td>`).join('')}</tr>`).join('')}</table></div>`}};
   for(const raw of L){const l=raw.trim();let m;
     if(l.startsWith('|')){cl();(tb=tb||[]).push(l.replace(/^\|\s?/,'').replace(/\s?\|$/,'').split(/\s\|\s/).map(c=>c.trim()));continue}
     ct();
@@ -209,6 +210,15 @@ window.addEventListener('resize',setTop);if(window.ResizeObserver)new ResizeObse
   sp.addEventListener('pointermove',e=>{if(!on)return;const r=k.getBoundingClientRect();pct=Math.min(80,Math.max(20,(e.clientY-r.top)/r.height*100));k.style.setProperty('--split',pct+'%')});
   const end=()=>{if(on){on=false;ls.set('split',String(Math.round(pct)))}};sp.addEventListener('pointerup',end);sp.addEventListener('pointercancel',end)})();
 
+/* ---------- notas del portal y promedio con la presentación final (solo la docente) ---------- */
+const PESOS=[.2,.2,.3,.3];
+function portalBox(t){if(!WEB.owner||S.ev!=='f3'||!t.portal||!t.portal.m)return'';const P=t.portal,cons=consolidated(t,RUB.f3).members;let my=null;try{if(cs()==='doc')my=calc(mine(),t,RUB.f3).members}catch(e){}
+  const rows=t.members.map(m=>{const n=(P.m[m.id]||[]).map(Number),c=cons[m.id]||{};const dn=my&&my[m.id]&&my[m.id].final!=null?my[m.id].final:(c.doc!=null?c.doc:null);const n4=dn!=null&&c.com!=null?Math.round((.7*dn+.3*c.com+1e-9)*10)/10:dn,prov=dn!=null&&c.com==null;
+    const ok=n.length===3&&n.every(x=>x>0);const avg=ok&&n4!=null?Math.round((PESOS[0]*n[0]+PESOS[1]*n[1]+PESOS[2]*n[2]+PESOS[3]*n4+1e-9)*10)/10:null;
+    return`<tr><td>${esc(first(m.name))} ${esc(String(m.name).trim().split(/\s+/).slice(-2,-1)[0]||'')}</td>${[0,1,2].map(i=>`<td class="num">${n[i]>0?fmt1(n[i]):'—'}</td>`).join('')}<td class="num"><b class="nota ${notaCls(n4)}">${fmt1(n4)}</b>${prov?'*':''}</td><td class="num"><b class="nota ${notaCls(avg)}">${fmt1(avg)}</b>${prov&&avg!=null?'*':''}</td></tr>`}).join('');
+  return`<section class="card pad stack" style="gap:6px"><div class="eyebrow">Notas del portal y promedio con la presentación</div>
+    <div class="tblw"><table class="pn"><thead><tr><th>Integrante</th><th>N1 20%</th><th>N2 20%</th><th>N3 30%</th><th>N4 30%</th><th>Promedio</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <span class="hint">N1 a N3 leídas del portal de calificaciones el ${esc(P.at||'')}. N4 es la presentación final: 70% tu evaluación y 30% el promedio de la comisión. Con * falta la comisión y se usa solo tu nota. Esto lo ves solo tú.</span></section>`}
 /* ---------- apuntes y dictado ---------- */
 function notesBlank(){return{key:key(),ev:S.ev,team:S.team,seat:cs(),text:'',transcript:'',at:0}}
 /* Quién habla: cada clic deja una marca con la hora en la transcripción y suma el tiempo de esa persona. */
@@ -381,7 +391,7 @@ const aiTag=on=>on?` <span class="tag" title="Nivel y comentario propuestos por 
 function renderRubric(){renderRubHead();const t=team(),el=$('#tab-rubrica');if(!t){put(el,'');return}
   if(!cs()){put(el,`<div class="card pad empty">Elige arriba con qué rol evalúas para registrar niveles.</div>`);return}
   const e=EV(),d=mine(),c=calc(d,t),dis=S.readOnly||d.closed,sg=S.sugg;
-  let top=`<section class="card pad scorebar"><div><div class="eyebrow">${esc(seatName(seat()))} · ${c.set} de ${c.total} niveles${d.closed?' · evaluación cerrada':''}</div>
+  let top=portalBox(t)+`<section class="card pad scorebar"><div><div class="eyebrow">${esc(seatName(seat()))} · ${c.set} de ${c.total} niveles${d.closed?' · evaluación cerrada':''}</div>
     <div class="row" style="gap:16px;margin-top:4px">${e.id==='f2'?`<span>Grupal <span class="big nota ${notaCls(c.g.nota)}">${fmt1(c.g.nota)}</span> <span class="hint">${c.g.pts}/${c.g.max} pts</span></span>`:''}
     ${t.members.map(m=>{const x=c.members[m.id];return`<span>${esc(first(m.name))} <span class="big nota ${notaCls(x.final)}">${fmt1(x.final)}</span>${e.id==='f2'?` <span class="hint">ind. ${fmt1(x.nota)}</span>`:` <span class="hint">${x.tot}/${x.totMax}</span>`}</span>`}).join('')}</div></div>
     <div class="row">${S.sample?`<button class="btn primary" data-act="suggest" ${S.suggBusy||dis?'disabled':''}>${S.suggBusy?'El asistente está revisando… puede tardar un minuto':'Sugerir niveles y comentarios'}</button>`:''}</div></section>`;
