@@ -140,7 +140,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215r';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215t';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
