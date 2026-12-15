@@ -255,7 +255,8 @@ function ctx(light){const t=team(),e=EV(),d=S.dossier;const P=[];
   else P.push(`El informe final debe incluir: abstract en inglés y español, conclusiones individuales solo en inglés, reflexión solo en inglés, metodología implementada, evidencias de cumplimiento (documentación, programación, datos), aporte a los intereses profesionales y competencias del perfil de egreso; formato de informe técnico (portada, índice, abstract, desarrollo de ingeniería, conclusiones y reflexiones individuales). La presentación dura máximo 20 minutos y las preguntas las hace solo la docente de la asignatura.`);
   P.push(`# EQUIPO\nEquipo ${t.n}: ${t.name} (sección ${t.section}).\nIntegrantes: ${t.members.map(m=>`${m.id}=${m.name}`).join('; ')}.\nNotas previas: Fase 1 grupal ${fmt1((t.f1||{}).grupal)}; avance Fase 2 ${(t.f2a||{}).entrego===false?'sin entrega':fmt1((t.f2a||{}).nota)} (niveles ${(t.f2a||{}).niveles||'—'}).${t.ava_f2&&t.ava_f2.m?`\nEntrega del informe final en el AVA (revisada el ${t.ava_f2.at}): ${t.members.map(m=>`${m.name}: ${t.ava_f2.m[m.id]||'sin dato'}`).join('; ')}. La entrega es grupal: basta que un integrante la haya enviado.`:''}`);
   if(d){const cut=(s,n)=>String(s||'').slice(0,n);let x=`# EXPEDIENTE (extraído del repositorio el ${d.updated}, hora de Chile)\n`;const av=d.ava;
-    if(av)x+=`\n## Entrega oficial en el AVA\nArchivos enviados: ${(av.files||[]).join(' | ')}\nInforme final entregado (${av.informe_file}):\n${cut(av.informe,light?9000:40000)}\n${av.pres?`Presentación entregada (${av.pres_file}):\n${cut(av.pres,light?1500:4500)}\n`:''}`;
+    if(d.f3on)x+=`\n## Entrega de la Fase 3 en el AVA\n${(av.files||[]).join('\n')}\n`;
+    else if(av)x+=`\n## Entrega oficial en el AVA\nArchivos enviados: ${(av.files||[]).join(' | ')}\nInforme final entregado (${av.informe_file}):\n${cut(av.informe,light?9000:40000)}\n${av.pres?`Presentación entregada (${av.pres_file}):\n${cut(av.pres,light?1500:4500)}\n`:''}`;
     else x+=`\n## Entrega oficial en el AVA\nNingún integrante envió el informe final en el AVA al cierre del plazo.\n`;
     (d.repos||[]).forEach(r=>{x+=`\n## Repositorio ${r.url}\nÚltimo commit: ${r.head}\nCommits sin merges: ${r.total}. Ramas: ${(r.branches||[]).join(', ')}\nCommits por autor (total):\n${r.authors_total}\nCommits por autor desde el avance (19-oct):\n${r.authors_since||'ninguno'}\nÚltimos commits:\n${cut(r.recent,light?900:2500)}\nPruebas: ${r.tests}\nTipos de archivo: ${r.ext}\n`;
       if(!light)x+=`Carpetas (archivos):\n${cut(r.tree,4000)}\nDocumentos:\n${cut(r.docs,4000)}\n`;
@@ -521,7 +522,7 @@ function renderDossier(){const el=$('#tab-expediente'),t=team();
   let h='';const foot=`<span class="hint">Repositorio leído el ${esc(d.updated)}. Para refrescar, pídele a Claude “actualiza los expedientes”.</span>`;
   if(S.ex==='informe'){const useAva=av&&av.informe;const text=useAva?av.informe:r0.informe;
     h+=`<section class="card pad stack">${reader('Informe final',useAva?'Versión enviada al AVA: '+av.informe_file:'Versión del repositorio: '+(r0.informe_path||''),text,'No hay un informe final para mostrar.')}
-      <details><summary>${esc(useAva?'Versión enviada al AVA':'Versión del repositorio')} · ${av?`${(av.files||[]).length} archivo${(av.files||[]).length===1?'':'s'} en el AVA`:'sin envío en el AVA'} · ${r0.informe_path?'informe en el repositorio':'sin informe en el repositorio'}${useAva?(av.igual_repo?' · mismo texto':' · el texto difiere'):''}</summary><dl class="kv" style="margin-top:8px"><dt>Entrega en el AVA</dt><dd>${av?esc((av.files||[]).join('\n')):'Ningún integrante envió el informe final en el AVA al cierre del plazo.'}</dd><dt>En el repositorio</dt><dd>${esc(r0.informe_path||'No se encontró un archivo 2.6 o de informe final')}${useAva?(av.igual_repo?'\nMismo texto que el enviado al AVA.':'\nSu texto difiere del enviado al AVA.'):''}</dd></dl></details></section>`}
+      <details><summary>${esc(useAva?'Versión enviada al AVA':'Versión del repositorio')} · ${d.f3on?'entrega de la Fase 3 en el AVA':av?`${(av.files||[]).length} archivo${(av.files||[]).length===1?'':'s'} en el AVA`:'sin envío en el AVA'} · ${r0.informe_path?'informe en el repositorio':'sin informe en el repositorio'}${useAva?(av.igual_repo?' · mismo texto':' · el texto difiere'):''}</summary><dl class="kv" style="margin-top:8px"><dt>Entrega en el AVA</dt><dd>${av?esc((av.files||[]).join('\n')):'Ningún integrante envió el informe final en el AVA al cierre del plazo.'}</dd><dt>En el repositorio</dt><dd>${esc(r0.informe_path||'No se encontró un archivo 2.6 o de informe final')}${useAva?(av.igual_repo?'\nMismo texto que el enviado al AVA.':'\nSu texto difiere del enviado al AVA.'):''}</dd></dl></details></section>`}
   else if(S.ex==='pres'){loadSlides();const text=(av&&av.pres)||r0.pres,name=(av&&av.pres&&av.pres_file)||r0.pres_path||'';const sl=String(text||'').split('\n').map(l=>l.match(/^\[(\d+)\]\s*(.*)$/)).filter(Boolean);
     const im=S.slides&&S.slides.team===t.id?S.slides.items:[];const has=im&&im.length>0,design=has&&S.presView!=='texto';
     h+=`<section class="card pad stack"><div class="row" style="justify-content:space-between"><div style="min-width:0"><h2>Presentación</h2><div class="hint">${text?esc(name)+(av&&av.pres?' · enviada al AVA':' · en el repositorio'):'No se encontró una presentación en el AVA ni en el repositorio.'}</div></div>
@@ -551,10 +552,12 @@ function renderDossier(){const el=$('#tab-expediente'),t=team();
       ${a.retro_general?`<div class="out">${md(a.retro_general)}</div>`:''}</section>`:`<div class="card pad empty">Este equipo no entregó el informe de avance de la Fase 2.</div>`}
   else h+=`<section class="card pad stack">${reader('Revisión de evidencias del repositorio','Estado al 15 de noviembre, 21:00 h',d.revision15nov,'No hay revisión cargada para este equipo.')}</section>`;
   put(el,h+foot)}
+/* En la Fase 3 el expediente muestra lo leído de los repositorios para la presentación final (campo f3), sin perder lo de la Fase 2. */
+function dosView(d){if(!d||S.ev!=='f3'||!d.f3||!Array.isArray(d.f3.repos)||!d.f3.repos.length)return d;return{...d,updated:d.f3.updated||d.updated,repos:d.f3.repos,ava:{files:d.f3.ava_files||[]},f3on:true}}
 /* imágenes de las láminas: se cargan solo al abrir la sección Presentación */
 function loadSlides(){const id=S.team;if(!S.db||!id||(S.slides&&S.slides.team===id))return;S.slides={team:id,items:null};
   let un=null,done=false;const fin=items=>{if(done)return;done=true;if(un){try{un()}catch(e){}}if(S.slides&&S.slides.team===id){S.slides.items=items;if(S.ex==='pres')renderDossier()}};
-  try{un=S.db.collection('dossiers').where('slideOf','==',id).onSnapshot(sn=>fin(sn.docs.map(d=>d.data()).filter(x=>x&&x.b64).sort((a,b)=>a.n-b.n)),()=>fin([]))}catch(e){fin([])}
+  try{un=S.db.collection('dossiers').where('slideOf','==',id).onSnapshot(sn=>fin(sn.docs.map(d=>d.data()).filter(x=>x&&x.b64&&(!(S.dossier&&S.dossier.f3on)||x.ev==='f3')).sort((a,b)=>a.n-b.n)),()=>fin([]))}catch(e){fin([])}
   if(done&&un){try{un()}catch(e){}}
   setTimeout(()=>fin([]),12000)}
 let findT=null;
@@ -586,7 +589,7 @@ function subTeam(){unTeam.forEach(u=>u());unTeam=[];S.notesDocs={};S.saved=[];S.
     S.saved.push(...[...loc.values()].filter(l=>dirty('saved/'+l.id)&&!S.saved.some(x=>x.id===l.id)));
     renderQA();renderPauta();renderAI()},()=>{}));
   const tm=setTimeout(()=>{if(S.dossierState==='loading'){S.dossierState='none';renderDossier()}},10000);
-  unTeam.push(S.db.doc('dossiers/'+S.team).onSnapshot(d=>{clearTimeout(tm);S.dossier=d.exists?d.data():null;S.dossierState=d.exists?'ok':'none';renderDossier()},()=>{clearTimeout(tm);S.dossierState='none';renderDossier()}));
+  unTeam.push(S.db.doc('dossiers/'+S.team).onSnapshot(d=>{clearTimeout(tm);S.dossier=d.exists?dosView(d.data()):null;S.dossierState=d.exists?'ok':'none';renderDossier()},()=>{clearTimeout(tm);S.dossierState='none';renderDossier()}));
   unTeam.push(()=>clearTimeout(tm))}
 function renderAll(){renderTop();renderSide();renderHead();renderTabs();renderNotes();renderAI();renderQA();renderRubric();renderDossier();renderPauta();renderCurso();banner()}
 function pickTeam(id){if(S.dict&&S.dictState!=='idle')S.dict.stop().catch(()=>{});S.team=id;ls.set('team',id);subTeam();renderAll()}

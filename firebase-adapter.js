@@ -57,8 +57,14 @@
   async function importSeed(file, onStep) {
     let j;
     try { j = JSON.parse(await file.text()); } catch (e) { throw new Error('El archivo no es un JSON válido.'); }
-    if (!j || j.format !== 'capstone-panel-datos') throw new Error('Este archivo no es un archivo de datos del panel.');
+    if (!j || (j.format !== 'capstone-panel-datos' && j.format !== 'capstone-panel-f3')) throw new Error('Este archivo no es un archivo de datos del panel.');
     const ops = [];
+    /* expedientes de la Fase 3: se agregan al expediente de cada equipo sin tocar lo que ya tiene (informe y presentación de la Fase 2, revisiones) */
+    if (j.format === 'capstone-panel-f3') {
+      for (const [id, d] of Object.entries(j.dossiers || {})) if (d && d.f3) ops.push(['Expediente de Fase 3 ' + id, () => db.doc('dossiers/' + id).set({ f3: d.f3 }, { merge: true })]);
+      let k = 0; for (const [label, run] of ops) { onStep && onStep(++k, ops.length, label); await run(); }
+      return ops.length;
+    }
     const c = j.config || {};
     if (c.rubrics) ops.push(['Rúbricas', () => db.doc('config/rubrics').set(c.rubrics)]);
     if (c.tpl_f2) ops.push(['Plantilla de planilla', () => db.doc('config/tpl_f2').set(c.tpl_f2)]);
@@ -131,7 +137,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215b';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
