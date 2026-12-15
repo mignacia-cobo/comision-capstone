@@ -14,9 +14,9 @@
   const fail = (code, userMessage) => ({ code, message: userMessage, userMessage });
   /* motores de Claude: clave de API (ENG) y puente local con Claude Code (BR) */
   const ENG = { key: '', scope: 'asks' };
-  const BR = { url: CFG.puente || 'http://127.0.0.1:8765', on: lsGet('bridge') === '1', ok: false, info: null };
-  /* con una clave guardada, las consultas de la docente también se responden directo (15-12-2026: pidió no copiar y pegar); el puente local, si está activo, tiene prioridad */
-  const ownEngine = () => (BR.on && BR.ok) ? 'local' : (ENG.key ? 'api' : 'manual');
+  const BR = { url: CFG.puente || 'http://127.0.0.1:8765', on: lsGet('bridge') !== '0', ok: false, info: null };
+  /* 15-12-2026: la docente pidió que lo suyo NO use la clave: va por el puente de la Terminal (su sesión) y, si no está abierto, por copiar y pegar. La clave queda solo para las consultas de la comisión. */
+  const ownEngine = () => (BR.on && BR.ok) ? 'local' : 'manual';
   const askEngine = () => ENG.key ? 'api' : (BR.on && BR.ok ? 'local' : 'manual');
   function engClass() { const b = document.body; [...b.classList].filter(c => c.startsWith('eng-')).forEach(c => b.classList.remove(c)); if (window.PANEL) b.classList.add('eng-' + window.PANEL.engine); }
   async function ping(ms) {
@@ -139,7 +139,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215f';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215g';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -242,12 +242,12 @@
         <label class="field" style="flex-wrap:wrap">Cargar o actualizar equipos y expedientes <input type="file" id="mSeed" accept=".json,application/json"></label>
         <span class="hint" id="mProg">Usa el archivo de datos del panel. No borra evaluaciones, apuntes ni horarios.</span>
         <div class="row"><button class="btn" id="mBackup">Descargar respaldo de las evaluaciones</button></div></div>
-      <div class="stack" style="gap:8px"><b>Claude con tu sesión, en este computador</b>
-        <span class="hint">Con Claude Code instalado, tus consultas (briefing, preguntas, niveles, feedback) se responden aquí mismo con tu sesión, sin copiar y pegar. Abre la Terminal, ejecuta <code>node ~/Desktop/comision-capstine/puente-claude.js</code> y déjala abierta mientras evalúas. La primera vez, Chrome puede pedirte permiso para que esta página se conecte con tu computador.</span>
-        <label class="field"><input type="checkbox" id="mBridge" ${BR.on ? 'checked' : ''}> Usar Claude Code de este computador</label>
+      <div class="stack" style="gap:8px"><b>Tus consultas, por la Terminal de este computador</b>
+        <span class="hint">Tus consultas (briefing, preguntas, niveles, feedback) se responden aquí mismo con tu sesión, sin usar la clave y sin copiar y pegar. Abre la Terminal, ejecuta <code>node ~/Desktop/comision-capstine/puente-claude.js</code> y déjala abierta mientras evalúas. La primera vez, Chrome puede pedirte permiso para que esta página se conecte con tu computador.</span>
+        <label class="field"><input type="checkbox" id="mBridge" ${BR.on ? 'checked' : ''}> Responder mis consultas por la Terminal</label>
         <div class="row"><button class="btn sm" id="mBridgeTest">Probar conexión</button><span class="hint" id="mBridgeMsg" aria-live="polite">${BR.on ? (BR.ok ? 'Conectado' + (BR.info && BR.info.claude ? ': ' + esc(BR.info.claude) : '') : 'No se detecta el puente.') : 'Desactivado.'}</span></div></div>
       <div class="stack" style="gap:8px"><b>Clave de la API para la comisión</b>
-        <span class="hint">${!ENG.key ? 'Con una clave de la API de Anthropic (se crea en console.anthropic.com y se paga por uso: centavos por consulta) las consultas de la comisión se responden solas apenas llegan. La clave se guarda en tu proyecto de Firebase y solo tú puedes leerla.' : 'Activa: la clave responde directo tus consultas y las de la comisión, sin copiar y pegar.'}</span>
+        <span class="hint">${!ENG.key ? 'Con una clave de la API de Anthropic (se crea en console.anthropic.com y se paga por uso: centavos por consulta) las consultas de la comisión se responden solas apenas llegan. La clave se guarda en tu proyecto de Firebase y solo tú puedes leerla.' : 'Activa: la clave responde solas las consultas de la comisión. Lo tuyo no usa la clave: va por la Terminal de este computador.'}</span>
         <label class="field" hidden><input type="radio" name="mScope" value="asks" ${ENG.scope !== 'all' ? 'checked' : ''}> Usar la clave solo para las consultas de la comisión</label>
         <label class="field" hidden><input type="radio" name="mScope" value="all" ${ENG.scope === 'all' ? 'checked' : ''}> Usar la clave para todo</label>
         <div class="row"><input type="password" id="mKey" placeholder="sk-ant-…" autocomplete="off" aria-label="Clave de la API de Anthropic" style="flex:1 1 220px"><button class="btn" id="mKeySave">Guardar</button>${ENG.key ? '<button class="btn ghost" id="mKeyDel">Quitar clave</button>' : ''}</div>
@@ -372,7 +372,7 @@
   function pickSample() {
     const man = manualSample(), api = ENG.key ? apiSample(ENG.key) : null, loc = localSample();
     const choose = async o => {
-      if (api && ((o && o.kind === 'ask') || ENG.scope === 'all')) return api;
+      if (api && o && o.kind === 'ask' && !o.own) return api;
       if (BR.on) { if (!BR.ok) await ping(900); if (BR.ok) return loc; }
       return man;
     };
