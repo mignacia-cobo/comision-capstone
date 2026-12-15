@@ -137,7 +137,8 @@ mark.cur{background:var(--accent);color:var(--accent-fg);outline-color:var(--acc
 .hd-t{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:2px}
 .hd-t .chips{margin-top:0}
 .vgrid{display:grid;gap:12px;align-items:start;grid-template-columns:minmax(0,1fr)}
-@container (min-width:520px){.vgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .vgrid #notes{grid-column:1;grid-row:1} .vgrid #ai{grid-column:1;grid-row:2} .vgrid #qa{grid-column:2;grid-row:1 / span 2}}
+@container (max-width:399px){.vgrid #qa{order:-1}}
+@container (min-width:400px){.vgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .vgrid #notes{grid-column:1;grid-row:1} .vgrid #ai{grid-column:1;grid-row:2} .vgrid #qa{grid-column:2;grid-row:1 / span 2}}
 @container (min-width:980px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))} .vgrid #notes,.vgrid #qa,.vgrid #ai{grid-row:1} .vgrid #qa{grid-column:2} .vgrid #ai{grid-column:3}}
 #head h1{font-size:20px}
 #tab-expediente{font-size:var(--fs,13px)}
@@ -361,7 +362,7 @@ body.web.eng-manual label.field:has(#tier),body.web.eng-mixed label.field:has(#t
 <script src="vendor/firebase-auth-compat.js"></script>
 <script src="vendor/firebase-firestore-compat.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="config.js?v=20261215u"></script>
-<script src="firebase-adapter.js?v=20261215u"></script>
+<script src="config.js?v=20261215v"></script>
+<script src="firebase-adapter.js?v=20261215v"></script>
 </body>
 </html>
