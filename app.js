@@ -34,6 +34,9 @@ const isOwn=()=>typeof WEB==='undefined'||!!WEB.owner; /* en el artifact siempre
 const canQ=x=>isOwn()||x.seat===cs();
 const cs=()=>S.ev==='f2'?'doc':S.seat; /* en Fase 2 evalúa solo el docente de la asignatura */
 const team=()=>S.teams.find(t=>t.id===S.team)||null;
+/* Comisión por equipo (Fase 3): teams/eNN.com_f3 = puestos que evalúan a ese equipo. Sin lista, lo ven todos. */
+const comOf=t=>Array.isArray(t&&t.com_f3)?t.com_f3:[];
+const comSees=(t,seatId)=>!comOf(t).length||comOf(t).includes(seatId);
 const seat=id=>S.seats.find(s=>s.id===(id||cs()))||null;
 const seatName=s=>{if(!s)return'';const n=s.name||(!WEB.owner&&s.id===WEB.seat?WEB.name:'');return n?`${n} (${s.label})`:s.label};
 const key=()=>`${S.ev}_${S.team}`;
@@ -523,6 +526,9 @@ function renderCurso(){const el=$('#tab-curso');const e=EV(),f2=e.id==='f2';cons
   let h=`<section class="card pad stack"><div class="row" style="justify-content:space-between"><h2>${esc(e.name)} · todos los equipos</h2>${S.dl?`<button class="btn sm" data-act="csv">Descargar notas (CSV)</button>`:''}</div><div class="tblw"><table><thead><tr><th>Eq.</th><th>Proyecto</th><th>Integrante</th>${f2?'<th class="n">Grupal</th><th class="n">Individual</th>':'<th class="n">Docente</th>'+cse.map(x=>`<th class="n" title="${esc(seatName(x))}">${esc(csh(x))}</th>`).join('')+`<th class="n">${cse.length?'Prom. comisión':'Comisión'}</th>`+(cse.length?'':'<th class="n">Evaluadores</th>')}${pn?'<th class="n">N1 20%</th><th class="n">N2 20%</th><th class="n">N3 30%</th><th class="n">N4 30%</th><th class="n">Promedio</th>':'<th class="n">Nota final</th>'}<th>Estado</th></tr></thead><tbody>`;
   [...S.teams].sort((a,b)=>a.n-b.n).forEach(t=>{const co=consolidated(t);const dd=S.evalDocs[evalId('doc',t.id)];const st=dd?(dd.closed?'Cerrada':'En curso'):'—';t.members.forEach((m,k)=>{const x=co.members[m.id],pd=co.per.doc;
     h+=`<tr>${k===0?`<td rowspan="${t.members.length}">${t.n}</td><td rowspan="${t.members.length}"><a href="#" data-act="team" data-v="${t.id}">${esc(t.name)}</a><div class="hint">${esc(t.section)}</div></td>`:''}<td>${esc(m.name)}</td>${f2?`<td class="n">${fmt1(pd&&pd.g.nota)}</td><td class="n">${fmt1(pd&&pd.members[m.id].nota)}</td>`:`<td class="n">${fmt1(x.doc)}</td>${cse.map(q=>{const pp=co.per[q.id],mm=pp&&pp.members[m.id];return`<td class="n">${fmt1(mm&&mm.final!=null?mm.final:null)}</td>`}).join('')}<td class="n">${fmt1(x.com)}</td>${cse.length?'':`<td class="n">${x.nall}</td>`}`}${pn?pcell(t,m,x):`<td class="n"><span class="nota ${notaCls(x.final)}">${fmt1(x.final)}</span></td>`}${k===0?`<td rowspan="${t.members.length}">${st}</td>`:''}</tr>`})});
+  if(!f2&&isOwn()&&typeof WEB!=='undefined'&&WEB&&WEB.mode==='web'){const ev=S.seats.filter(x=>x.role==='comision'&&x.name);
+    h=`<section class="card pad stack"><h2>Comisión por equipo</h2>`+(ev.length?`<span class="hint">Marca quién evalúa a cada equipo. Cada integrante de la comisión ve solo los equipos que tiene marcados; un equipo sin nadie marcado lo ven todos. Se guarda al marcar.</span>
+      <div class="tblw"><table class="pn cm"><thead><tr><th>Hora</th><th>Equipo</th>${ev.map(x=>`<th class="n" title="${esc(seatName(x))}">${esc(csh(x))}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${sortedTeams().map(t=>`<tr><td>${esc(slotOf(t)||'')}</td><td>${t.n} · ${esc(t.name)}</td>${ev.map(x=>`<td class="n"><input type="checkbox" data-act="comset" data-t="${t.id}" data-s="${x.id}" ${comOf(t).includes(x.id)?'checked':''} aria-label="${esc(seatName(x))} evalúa al equipo ${t.n}"></td>`).join('')}<td class="n">${comOf(t).length||'todos'}</td></tr>`).join('')}</tbody></table></div>`:`<span class="hint">Todavía no hay integrantes de la comisión registrados. Aparecen aquí cuando entran con el código o cuando los agregas en "Comisión y datos"; después marcas a qué equipos evalúa cada uno.</span>`)+`</section>`+h}
   h+=`</tbody></table></div>${pn?`<span class="hint">N1 a N3 son las notas del portal de calificaciones, leídas el ${esc(pAt)}. N4 es la presentación final (docente y comisión); con * todavía falta la comisión y se usa solo tu nota. Estas columnas las ves solo tú.</span>`:(!f2&&WEB.owner?'<span class="hint">Para ver aquí las notas del portal (N1 a N3) y el promedio, carga el archivo panel-fase3-15dic.json en "Comisión y datos".</span>':'')}</section>`;
   put(el,h)}
 function csv(){const e=EV();const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;const rows=[['Equipo','Proyecto','Sección','Integrante','Evaluador','Estado',...e.ind.map(i=>'Ind '+i.n),'Puntaje grupal','Nota grupal','Puntaje individual','Nota individual','Nota evaluador','Nota final']];
@@ -705,6 +711,8 @@ document.addEventListener('input',ev=>{const el=ev.target,a=el.dataset&&el.datas
   else if(a==='slot'){const t=team();if(t&&S.db&&!S.readOnly){t['slot_'+S.ev]=el.value;clearTimeout(timers.slot);timers.slot=setTimeout(()=>{delete timers.slot;S.db.doc('teams/'+t.id).update({['slot_'+S.ev]:el.value}).catch(writeErr);renderSide()},1200)}}
 });
 document.addEventListener('change',ev=>{const el=ev.target;
+  if(el.dataset&&el.dataset.act==='comset'){if(!isOwn()||!S.db)return;const t=S.teams.find(x=>x.id===el.dataset.t);if(!t)return;const set=new Set(comOf(t));if(el.checked)set.add(el.dataset.s);else set.delete(el.dataset.s);t.com_f3=[...set];
+    S.db.doc('teams/'+t.id).set({com_f3:t.com_f3},{merge:true}).then(()=>setSync('Comisión del equipo '+t.n+' guardada')).catch(()=>setSync('No se pudo guardar la comisión del equipo'));return}
   if(el.id==='seatSel'){if(S.ev==='f2'||!WEB.owner)return;S.seat=el.value||null;ls.set('seat',S.seat||'');subTeam();renderAll()}
   else if(el.id==='inbAutoChk'){AUTO.on=el.checked;ls.set('inbAuto',el.checked?'1':'0');AUTO.tries={};AUTO.err='';inbAuto()}
   else if(el.id==='inbSound'){INB.sound=el.checked;ls.set('inbSound',el.checked?'1':'0');if(el.checked)inbBeep(true)}
@@ -732,7 +740,8 @@ async function boot(){renderAll();const C=window.claude;const use=n=>C&&C.use?C.
   if(!db){renderAll();return}
   const tm=setTimeout(()=>{if(!S.teams.length)setSync('Sin respuesta de la base de datos')},10000);
   db.collection('teams').onSnapshot(sn=>{clearTimeout(tm);const a=document.activeElement;const typing=a&&(a.id==='slot'||a.id==='sala');
-    S.teams=sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.n-b.n);
+    S.teams=sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.n-b.n);if(!isOwn())S.teams=S.teams.filter(t=>comSees(t,WEB.seat));
+    if(!isOwn()&&!S.teams.length){setSync('Todavía no tienes equipos asignados. Avisa a la docente.');renderSide();return}
     if(S.teams.length&&!S.teams.some(t=>t.id===S.team)){S.team=S.teams[0].id;subTeam();renderAll();return}
     renderSide();if(!typing)renderHead();renderCurso()},()=>setSync('Sin conexión'));
   db.doc('config/seats').onSnapshot(d=>{if(dirty('config/seats'))return;const got=d.exists&&Array.isArray(d.data().seats)?d.data().seats:[];
