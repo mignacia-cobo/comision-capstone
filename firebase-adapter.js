@@ -140,7 +140,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215x';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215y';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -431,19 +431,25 @@
   }
   function apiSample(key) {
     const MODELS = { quick: 'claude-haiku-5-5', default: 'claude-sonnet-5-5', complex: 'claude-opus-5-5' };
+    let NOTHINK = true;
     async function run(input, opts, json) {
       opts = opts || {};
       const turns = typeof input === 'string' ? [{ role: 'user', content: input }] : input.map(t => ({ role: t.role, content: t.content }));
       const first = turns[0].content, cut = turns.length === 1 ? first.lastIndexOf('\n\n# TAREA') : -1;
       /* el expediente va primero y se marca para caché: las consultas siguientes sobre el mismo equipo cuestan menos */
       turns[0] = { role: 'user', content: cut > 0 ? [{ type: 'text', text: first.slice(0, cut), cache_control: { type: 'ephemeral' } }, { type: 'text', text: first.slice(cut + 2) }] : [{ type: 'text', text: first, cache_control: { type: 'ephemeral' } }] };
+      /* Los modelos actuales piensan antes de responder y ese razonamiento cuenta dentro de max_tokens: con el límite anterior (8000)
+         la sugerencia de niveles se cortaba antes de entregar el JSON. Se sube el límite y se pide responder sin razonamiento previo,
+         que además es más rápido en vivo; si el modelo no acepta esa opción (400), se reintenta sin ella. */
+      const call = think => fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', signal: opts.signal,
+        headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify(Object.assign({ model: MODELS[opts.modelTier] || MODELS.default, max_tokens: json ? 32000 : 16000, stream: true, messages: turns }, think ? { thinking: think } : {}))
+      });
       let r;
       try {
-        r = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST', signal: opts.signal,
-          headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-          body: JSON.stringify({ model: MODELS[opts.modelTier] || MODELS.default, max_tokens: json ? 8000 : 3000, stream: true, messages: turns })
-        });
+        r = await call(NOTHINK ? { type: 'between_tools' } : null);
+        if (r.status === 400 && NOTHINK) { NOTHINK = false; r = await call(null); }
       } catch (e) { throw e && e.name === 'AbortError' ? { code: 'cancelled', message: 'cancelada' } : fail('network', 'No se pudo conectar con Claude. Revisa tu conexión.'); }
       if (!r.ok) {
         let msg = ''; try { msg = ((await r.json()).error || {}).message || ''; } catch (e) { /* sin detalle */ }
