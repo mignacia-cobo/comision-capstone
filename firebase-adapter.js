@@ -7,7 +7,8 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const gate = $('#gate'), gateBody = $('#gateBody'), modal = $('#modal');
-  const SEATS = [['doc', 'Docente de la asignatura'], ['c1', 'Comisión 1'], ['c2', 'Comisión 2'], ['c3', 'Comisión 3'], ['c4', 'Comisión 4']];
+  /* 12 puestos: la comisión puede cambiar de un equipo a otro, así que cada persona que entra ocupa su propio puesto todo el día */
+  const SEATS = [['doc', 'Docente de la asignatura']].concat(Array.from({ length: 12 }, (_, i) => ['c' + (i + 1), 'Comisión ' + (i + 1)]));
   let auth = null, db = null, me = null, started = false;
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
@@ -139,7 +140,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215m';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215n';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -254,7 +255,7 @@
     openModal(`<h2>Comisión y datos</h2>
       <div class="stack" style="gap:8px"><b>Quién evalúa la Fase 3</b>
         <span class="hint">Cada integrante de la comisión entra con su cuenta de Google y queda fijo en su puesto. La Fase 2 no tiene comisión: solo la ves tú.</span>
-        ${SEATS.map(([id, label]) => `<div class="acc-row" data-seat="${id}"><span>${label}</span><input type="text" data-k="name" value="${esc(nm(id))}" placeholder="Nombre" aria-label="Nombre de ${label}">${id === 'doc' ? `<span class="hint">${esc(window.PANEL.email)}</span>` : `<input type="text" inputmode="email" autocapitalize="off" spellcheck="false" data-k="mail" value="${esc(acc[id] || '')}" placeholder="correo@duoc.cl" aria-label="Correo de ${label}">`}</div>`).join('')}
+        ${SEATS.filter(([id], i) => i < 5 || nm(id)).map(([id, label]) => `<div class="acc-row" data-seat="${id}"><span>${label}</span><input type="text" data-k="name" value="${esc(nm(id))}" placeholder="Nombre" aria-label="Nombre de ${label}">${id === 'doc' ? `<span class="hint">${esc(window.PANEL.email)}</span>` : `<input type="text" inputmode="email" autocapitalize="off" spellcheck="false" data-k="mail" value="${esc(acc[id] || '')}" placeholder="correo@duoc.cl" aria-label="Correo de ${label}">`}</div>`).join('')}
         <div class="row"><button class="btn primary" id="mSave">Guardar evaluadores</button><span class="hint" id="mMsg" aria-live="polite"></span></div></div>
       <div class="stack" style="gap:8px"><b>Ingreso de la comisión con código</b>
         <span class="hint">${invOk ? 'Con un código, cada integrante entra con su cuenta de Google, elige su puesto y escribe su nombre, sin que tengas que anotar su correo. Entrégalo solo a la comisión y desactívalo al terminar: quien lo tenga puede ver el panel de la Fase 3.' : 'Todavía no está habilitado: faltan las reglas nuevas de Firestore. Mientras tanto, agrega arriba el correo de cada integrante.'}</span>
