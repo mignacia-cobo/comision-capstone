@@ -404,7 +404,7 @@ function lvBtns(n,mid,cur,dis){return`<span class="lv" role="group" aria-label="
 const aiTag=on=>on?` <span class="tag" title="Nivel y comentario propuestos por el asistente. Revísalos antes de cerrar.">Sugerido por el asistente</span>`:'';
 function renderRubric(){renderRubHead();const t=team(),el=$('#tab-rubrica');if(!t){put(el,'');return}
   if(!cs()){put(el,`<div class="card pad empty">Elige arriba con qué rol evalúas para registrar niveles.</div>`);return}
-  const e=EV(),d=mine(),c=calc(d,t),dis=S.readOnly||d.closed,sg=S.sugg;
+  const e=EV(),d=mine(),c=calc(d,t),dis=S.readOnly||d.closed,disC=S.readOnly,sg=S.sugg; /* disC: las justificaciones y el comentario general se pueden seguir escribiendo con la evaluación cerrada */
   let top=portalBox(t)+`<section class="card pad scorebar"><div><div class="eyebrow">${esc(seatName(seat()))} · ${c.set} de ${c.total} niveles${d.closed?' · evaluación cerrada':''}</div>
     <div class="row" style="gap:16px;margin-top:4px">${e.id==='f2'?`<span>Grupal <span class="big nota ${notaCls(c.g.nota)}">${fmt1(c.g.nota)}</span> <span class="hint">${c.g.pts}/${c.g.max} pts</span></span>`:''}
     ${t.members.map(m=>{const x=c.members[m.id];return`<span>${esc(first(m.name))} <span class="big nota ${notaCls(x.final)}">${fmt1(x.final)}</span>${e.id==='f2'?` <span class="hint">ind. ${fmt1(x.nota)}</span>`:` <span class="hint">${x.tot}/${x.totMax}</span>`}</span>`}).join('')}</div></div>
@@ -416,20 +416,20 @@ function renderRubric(){renderRubHead();const t=team(),el=$('#tab-rubrica');if(!
     if(i.scope==='g'){h+=`<div>${lvBtns(i.n,'',d.g[i.n],dis)}${aiTag(d.ai[i.n])}</div>${d.g[i.n]?`<div class="desc">${esc(i.lv[LV.indexOf(d.g[i.n])])}</div>`:''}`;
       if(s&&s.nivel&&d.g[i.n]!==s.nivel)h+=`<div class="sug"><span><b>El asistente sugiere ${esc(s.nivel)}.</b> ${esc(s.com||'')}</span>${dis?'':`<button class="btn sm" data-act="apply" data-n="${i.n}">Aplicar</button>`}</div>`;
       else if(s&&!s.nivel&&s.com)h+=`<div class="sug"><span><b>Sin sugerencia:</b> ${esc(s.com)}</span></div>`;
-      h+=`<textarea class="fb" id="obs-${i.n}" data-act="obs" data-n="${i.n}" rows="2" placeholder="Retroalimentación para el equipo en este indicador" ${dis?'disabled':''}>${esc(d.obs[i.n]||'')}</textarea>`}
+      h+=`<textarea class="fb" id="obs-${i.n}" data-act="obs" data-n="${i.n}" rows="2" placeholder="Retroalimentación para el equipo en este indicador" ${disC?'disabled':''}>${esc(d.obs[i.n]||'')}</textarea>`}
     else{h+=`<div class="mrow"><span class="hint">Mismo nivel para todo el equipo</span><span>${lvBtns(i.n,'*','',dis)}</span></div>`;
       if(s&&!s.int&&s.com)h+=`<div class="sug"><span><b>Sin sugerencia:</b> ${esc(s.com)}</span></div>`;
       t.members.forEach(m=>{const cur=(d.m[m.id]||{})[i.n];const sm=s&&s.int&&s.int[m.id];
         h+=`<div class="mblock"><div class="mrow"><b>${esc(m.name)}</b><span>${lvBtns(i.n,m.id,cur,dis)}${aiTag(d.ai[m.id+'_'+i.n])}</span></div>`;
         if(sm&&sm.nivel&&cur!==sm.nivel)h+=`<div class="sug"><span><b>El asistente sugiere ${esc(sm.nivel)}.</b> ${esc(sm.com||'')}</span>${dis?'':`<button class="btn sm" data-act="apply" data-n="${i.n}" data-m="${m.id}">Aplicar</button>`}</div>`;
         else if(sm&&!sm.nivel&&sm.com)h+=`<div class="sug"><span><b>Sin sugerencia:</b> ${esc(sm.com)}</span></div>`;
-        h+=`<textarea class="fb" id="om-${i.n}-${m.id}" data-act="om" data-n="${i.n}" data-m="${m.id}" rows="2" placeholder="Justificación y retroalimentación para ${esc(first(m.name))}" ${dis?'disabled':''}>${esc((d.om[m.id]||{})[i.n]||'')}</textarea></div>`})}
+        h+=`<textarea class="fb" id="om-${i.n}-${m.id}" data-act="om" data-n="${i.n}" data-m="${m.id}" rows="2" placeholder="Justificación y retroalimentación para ${esc(first(m.name))}" ${disC?'disabled':''}>${esc((d.om[m.id]||{})[i.n]||'')}</textarea></div>`})}
     h+=`<details><summary>Ver descriptores</summary><div class="dl">${LV.map((l,k)=>`<b>${l}</b><span>${esc(i.lv[k])}</span>`).join('')}</div></details></div>`});
   h+='</section>';
   let cl=`<section class="card pad stack"><h2>Cierre de la evaluación</h2>
     <div class="row" style="justify-content:space-between"><span class="hint">Comentario general para el equipo. Va después de los comentarios por indicador.</span>${S.sample&&!dis?`<button class="btn sm" data-act="gengen" ${S.genBusy?'disabled':''}>${S.genBusy?'Redactando…':'Redactar recomendaciones'}</button>`:''}</div>
-    <textarea id="gen" data-act="gen" rows="6" placeholder="${esc(REC())}&#10;• …" ${dis?'disabled':''}>${esc(d.gen||'')}</textarea>`;
-  if(d.closed)cl+=`<div class="banner ok">Evaluación cerrada el ${esc(fdate(d.closedAt))}. Los niveles y comentarios quedaron bloqueados.</div>
+    <textarea id="gen" data-act="gen" rows="6" placeholder="${esc(REC())}&#10;• …" ${disC?'disabled':''}>${esc(d.gen||'')}</textarea>`;
+  if(d.closed)cl+=`<div class="banner ok">Evaluación cerrada el ${esc(fdate(d.closedAt))}. Los niveles quedaron bloqueados; las justificaciones y el comentario general se pueden seguir escribiendo.</div>
     <div class="row">${S.ev==='f2'&&window.JSZip&&S.dl?`<button class="btn primary" data-act="xlsx">Descargar planilla de evaluación (Excel)</button>`:''}<button class="btn" data-act="copyava">Copiar retroalimentación para el AVA</button><button class="btn" data-act="copypauta">Copiar pauta completa</button>${S.readOnly?'':`<button class="btn ghost" data-act="reopen">Reabrir evaluación</button>`}</div>
     <span class="hint">${S.ev==='f2'?'':'La planilla oficial de Fase 3 se genera desde el chat. '}Para cargar los niveles y los comentarios por indicador en la rúbrica del AVA, pide en el chat: “sube al AVA las evaluaciones cerradas”.</span>`;
   else cl+=`<div class="row"><button class="btn primary" data-act="close" ${dis||!c.complete?'disabled':''}>Cerrar evaluación</button><span class="hint">${c.complete?'Al cerrar se bloquean los niveles y quedan disponibles la planilla y la retroalimentación para el AVA.':`Faltan ${c.total-c.set} niveles por marcar para poder cerrar.`}</span></div>`;
@@ -703,9 +703,9 @@ document.addEventListener('input',ev=>{const el=ev.target,a=el.dataset&&el.datas
   if(a==='ntext'||a==='ntr'){if(!S.myNotes)S.myNotes=notesBlank();if(a==='ntext')S.myNotes.text=el.value;else S.myNotes.transcript=el.value;touchNotes()}
   else if(a==='qtext'){const x=qaItem(el.dataset.v);if(x&&canQ(x)){x.q=el.value;saveSoon('saved/'+x.id,()=>{const d=qaData(x);delete d.busy;return d},1200)}}
   else if(a==='qans'){const x=qaItem(el.dataset.v);if(x){x.a=el.value;qaTouch(x);saveSoon('saved/'+x.id,()=>{const d=qaData(x);delete d.busy;return d},1200)}}
-  else if(a==='obs'){const d=mine();if(d.closed)return;const n=el.dataset.n;if(el.value)d.obs[n]=el.value;else delete d.obs[n];touchEval()}
-  else if(a==='om'){const d=mine();if(d.closed)return;const n=el.dataset.n,m=el.dataset.m;const o=d.om[m]=d.om[m]||{};if(el.value)o[n]=el.value;else delete o[n];touchEval()}
-  else if(a==='gen'){const d=mine();if(d.closed)return;d.gen=el.value;touchEval()}
+  else if(a==='obs'){const d=mine();if(S.readOnly)return;const n=el.dataset.n;if(el.value)d.obs[n]=el.value;else delete d.obs[n];touchEval()}
+  else if(a==='om'){const d=mine();if(S.readOnly)return;const n=el.dataset.n,m=el.dataset.m;const o=d.om[m]=d.om[m]||{};if(el.value)o[n]=el.value;else delete o[n];touchEval()}
+  else if(a==='gen'){const d=mine();if(S.readOnly)return;d.gen=el.value;touchEval()}
   else if(a==='find'){clearTimeout(findT);const q=el.value;findT=setTimeout(()=>doFind(q),250)}
   else if(a==='seatname'){const s=S.seats.find(x=>x.id===el.dataset.v);if(s){s.name=el.value;saveSoon('config/seats',()=>({seats:clone(S.seats)}),1200)}}
   else if(a==='sala'){const t=team();if(t&&S.db&&!S.readOnly&&isOwn()){t['sala_'+S.ev]=el.value;clearTimeout(timers.sala);timers.sala=setTimeout(()=>{delete timers.sala;S.db.doc('teams/'+t.id).update({['sala_'+S.ev]:el.value}).catch(writeErr);renderSide()},1200)}}
