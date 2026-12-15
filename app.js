@@ -676,9 +676,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   else if(a==='csv'){S.dl.save({filename:`comision_capstone_${S.ev}.csv`,data:csv()}).catch(()=>{})}
   else if(a==='dict'){if(!cs())return;const tr=v==='transcript';const recOn=!!(S.recd&&S.recd.active());
     if(S.dictState!=='idle'||(tr&&recOn)){if(S.dictState!=='idle'&&S.dict)S.dict.stop().catch(()=>{});if(recOn&&(tr||S.dictTarget==='transcript')){S.recd.stop().catch(()=>{});spkMark('')}S.dictWarn='';renderNotes();return}
-    if(tr&&S.recd&&S.recOn){S.recErr='';S.recFile=null;S.recd.start(key()).then(()=>renderNotes()).catch(e=>{S.recErr='No se pudo grabar el audio'+(e&&e.name==='NotAllowedError'?': falta el permiso del micrófono en el navegador.':e&&e.name==='NotFoundError'?': no se encontró un micrófono.':'.');renderNotes()})}
-    if(!S.dict){renderNotes();return}
-    S.dictTarget=v;S.dictPartial='';S.dictErr='';S.dictWarn='';S.dict.start(S.dictNoLang?undefined:{language:'es'}).catch(e=>{if(e&&e.code==='unavailable'&&!S.dictNoLang){S.dictNoLang=true;setSync('Dictado: vuelve a presionar')}else if(e&&e.code==='not_granted'){S.dict=null;renderNotes();renderQA()}})}
+    const dgo=()=>{if(!S.dict){renderNotes();return}
+      S.dictTarget=v;S.dictPartial='';S.dictErr='';S.dictWarn='';S.dict.start(S.dictNoLang?undefined:{language:'es'}).catch(e=>{if(e&&e.code==='unavailable'&&!S.dictNoLang){S.dictNoLang=true;setSync('Dictado: vuelve a presionar')}else if(e&&e.code==='not_granted'){S.dictErr='La transcripción no tiene permiso para usar el micrófono. Haz clic en el ícono a la izquierda de la dirección de la página, deja Micrófono en Permitir y vuelve a presionar.';setSync('Sin permiso de micrófono para transcribir');renderNotes();renderQA()}else{S.dictErr='La transcripción no pudo partir'+(e&&e.message?' ('+e.message+')':'')+'. Vuelve a presionar el botón.';renderNotes()}})};
+    /* primero el audio (pide el permiso del micrófono una sola vez) y recién después la transcripción: pedir las dos cosas a la vez podía dejar la transcripción sin permiso y sin aviso */
+    if(tr&&S.recd&&S.recOn){S.recErr='';S.recFile=null;const onE=e=>{S.recErr='No se pudo grabar el audio'+(e&&e.name==='NotAllowedError'?': falta el permiso del micrófono en el navegador.':e&&e.name==='NotFoundError'?': no se encontró un micrófono.':'.');renderNotes()};S.recd.start(key()).then(()=>{renderNotes();dgo()}).catch(e=>{onE(e);dgo()});return}
+    dgo()}
 });
 document.addEventListener('input',ev=>{const el=ev.target,a=el.dataset&&el.dataset.act;if(!a)return;
   if(a==='ntext'||a==='ntr'){if(!S.myNotes)S.myNotes=notesBlank();if(a==='ntext')S.myNotes.text=el.value;else S.myNotes.transcript=el.value;touchNotes()}
