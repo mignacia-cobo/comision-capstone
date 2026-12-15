@@ -156,7 +156,7 @@ function renderHead(){const t=team();if(!t){put('#head',`<div class="empty">${S.
     <div class="hd-t"><h1>${esc(t.name)}</h1><div class="chips">${t.members.map(m=>`<span class="chip">${esc(m.name)}${avaTag(t,m)}</span>`).join('')}</div></div>
     <div class="meta"><span>Fase 1 grupal <b>${fmt1(f1.grupal)}</b></span><span>Avance Fase 2 <b>${f2.entrego===false?'sin entrega (1,0)':fmt1(f2.nota)}</b></span>
       ${(t.repos||[]).map((r,i)=>`<a href="${esc(r)}" target="_blank" rel="noopener">Repositorio${t.repos.length>1?' '+(i+1):''} ↗</a>`).join('')}
-      <label class="field">Hora <input type="text" id="slot" data-act="slot" value="${esc(slotOf(t))}" placeholder="${WEB.owner?'10:20':'—'}" style="width:70px" ${WEB.owner?'':'disabled'}></label>
+      <label class="field">Hora <input type="text" id="slot" data-act="slot" value="${esc(slotOf(t))}" placeholder="${WEB.owner?'15-12 10:20':'—'}" style="width:104px" ${WEB.owner?'':'disabled'}></label>
       <label class="field">Sala <input type="text" id="sala" data-act="sala" value="${esc(salaOf(t))}" placeholder="${isOwn()?'Sala o lugar':'—'}" style="width:130px" ${isOwn()?'':'disabled'}></label>${S.ev==='f2'&&t.ava_f2?`<span class="hint">Entrega en el AVA revisada el ${esc(t.ava_f2.at)}</span>`:''}</div>`);
   tick()}
 function elapsed(){const T=S.timer;return T.acc+(T.run?(Date.now()-T.start)/1000:0)}
