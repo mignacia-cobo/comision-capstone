@@ -14,7 +14,7 @@
   const fail = (code, userMessage) => ({ code, message: userMessage, userMessage });
   /* motores de Claude: clave de API (ENG) y puente local con Claude Code (BR) */
   const ENG = { key: '', scope: 'asks' };
-  const BR = { url: CFG.puente || 'http://127.0.0.1:8765', on: lsGet('bridge') !== '0', ok: false, info: null };
+  const BR = { url: CFG.puente || 'http://127.0.0.1:8765', on: lsGet('bridge') === '1', ok: false, info: null };
   /* 15-12-2026: con la clave guardada todo responde directo con ella, también lo de la docente (su plan Max trae crédito mensual de API). Sin clave: puente de la Terminal y, si no, copiar y pegar. */
   const ownEngine = () => ENG.key ? 'api' : ((BR.on && BR.ok) ? 'local' : 'manual');
   const askEngine = () => ENG.key ? 'api' : (BR.on && BR.ok ? 'local' : 'manual');
@@ -139,7 +139,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215h';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215i';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
