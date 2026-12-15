@@ -139,7 +139,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215k';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215m';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -159,12 +159,25 @@
       <div class="row"><button class="btn primary" id="jGo">Entrar a evaluar</button><button class="btn" id="gOut">Usar otra cuenta</button></div>
       <p class="hint">Si la docente ya agregó tu correo y aun así ves esta pantalla, revisa que hayas entrado con esa misma cuenta.</p>`);
     $('#gOut').onclick = signOut;
+    let seatT = null;
+    const seatOpts = async () => {
+      const c = $('#jCode') ? $('#jCode').value.trim().toUpperCase() : ''; if (c.length < 6) return;
+      let tk = null; try { const d = await db.doc('invites/' + c).get(); if (d.exists) tk = d.data().taken || []; } catch (e) { /* sin permiso para ver los puestos: se ofrecen todos */ }
+      const sel = $('#jSeat'); if (!sel || !tk || !$('#jCode') || $('#jCode').value.trim().toUpperCase() !== c) return;
+      const free = CSEATS.filter(x => !tk.includes(x[0])), cur = sel.value;
+      if (!free.length) { sel.innerHTML = '<option value="">No quedan puestos libres</option>'; sel.disabled = true; $('#jGo').disabled = true; return; }
+      sel.disabled = false; $('#jGo').disabled = false;
+      sel.innerHTML = free.map(([id, label]) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${label}</option>`).join('');
+    };
+    $('#jCode').addEventListener('input', () => { clearTimeout(seatT); seatT = setTimeout(seatOpts, 350); });
+    seatOpts();
     $('#jGo').onclick = async () => {
       const code = $('#jCode').value.trim().toUpperCase(), name = $('#jName').value.trim().replace(/\s+/g, ' '), pick = $('#jSeat').value;
       const again = m => gateJoin(user, email, m, { code, name, seat: pick });
       if (code.length < 6) return again('Escribe el código de invitación completo.');
       if (name.length < 2) return again('Escribe tu nombre.');
       gateBusy('Registrando tu acceso…');
+      if (!pick) return again('No quedan puestos libres. Avisa a la docente.');
       const order = [pick].concat(CSEATS.map(x => x[0]).filter(x => x !== pick));
       for (const seat of order) {
         try {
@@ -183,10 +196,19 @@
   }
   /* la docente mantiene al día los nombres de quienes entraron con código */
   let accessUnsub = null;
+  /* puestos de la comisión ya ocupados: quedan anotados en el código de invitación para no ofrecerlos al ingresar */
+  const takenOf = docs => [...new Set(docs.map(d => d && d.seat).filter(x => CSEATS.some(c => c[0] === x)))].sort();
+  async function syncTaken(docs) {
+    try {
+      const tk = takenOf(docs), inv = await db.collection('invites').get();
+      for (const d of inv.docs) if (JSON.stringify((d.data().taken || []).slice().sort()) !== JSON.stringify(tk)) await d.ref.set({ taken: tk }, { merge: true });
+    } catch (e) { /* se reintenta con el próximo cambio */ }
+  }
   function watchAccess() {
     if (accessUnsub) return;
     try {
       accessUnsub = db.collection('access').onSnapshot(async sn => {
+        syncTaken(sn.docs.map(d => d.data()));
         const self = sn.docs.map(d => d.data()).filter(d => d.self && d.seat && d.name); if (!self.length) return;
         try {
           const cur = await db.doc('config/seats').get();
@@ -261,7 +283,7 @@
       $('#mInvSave').onclick = async () => {
         const c = $('#mInv').value.trim().toUpperCase();
         if (!/^[A-Z0-9]{6,20}$/.test(c)) { im.textContent = 'El código debe tener entre 6 y 20 letras o números, sin espacios.'; return; }
-        try { await wipe(); await db.doc('invites/' + c).set({ at: Date.now() }); $('#mInv').value = c; im.textContent = 'Código activo: ' + c + '. Entrégalo a la comisión junto con la dirección ' + location.origin + location.pathname; }
+        try { await wipe(); let tk = []; try { tk = takenOf((await db.collection('access').get()).docs.map(d => d.data())); } catch (e) { /* sin lista */ } await db.doc('invites/' + c).set({ at: Date.now(), taken: tk }); $('#mInv').value = c; im.textContent = 'Código activo: ' + c + '. Entrégalo a la comisión junto con la dirección ' + location.origin + location.pathname; }
         catch (e) { im.textContent = 'No se pudo activar (' + (e.code || e.message) + ').'; }
       };
       if ($('#mInvOff')) $('#mInvOff').onclick = async () => { try { await wipe(); $('#mInv').value = ''; im.textContent = 'Código desactivado. Quienes ya entraron siguen en la lista hasta que borres su correo.'; } catch (e) { im.textContent = 'No se pudo desactivar (' + (e.code || e.message) + ').'; } };
