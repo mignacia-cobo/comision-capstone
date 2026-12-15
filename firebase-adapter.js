@@ -139,7 +139,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215j';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215k';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -457,7 +457,7 @@
      vuelve a abrirlo solo hasta que la persona presione Detener. */
   function makeDictation() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return null;
-    let rec = null, want = false, state = 'idle', live = false, begun = false, denied = false, fails = 0, lastStart = 0, lastErr = '', lang = '', retryT = null, pend = null, warned = false;
+    let rec = null, want = false, state = 'idle', live = false, begun = false, denied = false, fails = 0, lastStart = 0, lastErr = '', lang = '', retryT = null, pend = null, warned = false, got = false, ns = 0;
     const hF = [], hP = [], hS = [];
     const sub = (arr, h) => { arr.push(h); return () => { const i = arr.indexOf(h); if (i >= 0) arr.splice(i, 1); }; };
     const set = (s, reason, detail) => { state = s; hS.forEach(h => h({ state: s, reason, detail })); };
@@ -476,7 +476,7 @@
         begun = true; if (pend) { const p = pend; pend = null; p.res(); }
       };
       r.onresult = e => {
-        if (r !== rec) return; fails = 0;
+        if (r !== rec) return; fails = 0; got = true; ns = 0; lastErr = '';
         let interim = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const x = e.results[i];
@@ -484,7 +484,7 @@
         }
         hP.forEach(h => h({ text: interim }));
       };
-      r.onerror = e => { if (r !== rec) return; if (e.error === 'not-allowed' || e.error === 'service-not-allowed') denied = true; else if (e.error !== 'no-speech' && e.error !== 'aborted') lastErr = e.error; };
+      r.onerror = e => { if (r !== rec) return; if (e.error === 'not-allowed' || e.error === 'service-not-allowed') denied = true; else if (e.error === 'no-speech') ns++; else if (e.error !== 'aborted') lastErr = e.error; };
       r.onend = () => {
         if (r !== rec) return; live = false;
         hP.forEach(h => h({ text: '' }));
@@ -492,7 +492,8 @@
         if (denied) return close('not_granted');
         fails = (lastStart && Date.now() - lastStart > 4000) ? 0 : fails + 1;
         if (!begun && fails >= 4) return close('upstream_error', lastErr);
-        if (begun && fails === 4) { warned = true; set('listening', 'retrying', lastErr || (document.hidden ? 'hidden' : '')); }
+        /* aviso inmediato: con un error del servicio de voz, o si se abre y nunca llega voz */
+        if (begun && !warned && (lastErr || fails >= 4 || (!got && ns >= 2))) { warned = true; set('listening', 'retrying', lastErr || (document.hidden ? 'hidden' : (!got && ns >= 2 ? 'no-speech' : ''))); }
         later(fails ? Math.min(5000, 500 * fails) : 0);
       };
       try { r.start(); }
@@ -501,7 +502,7 @@
     function start(opts) {
       return new Promise((res, rej) => {
         if (state !== 'idle') return res();
-        want = true; begun = false; denied = false; warned = false; fails = 0; lastErr = ''; lastStart = 0; lang = (opts && opts.language) || '';
+        want = true; begun = false; denied = false; warned = false; got = false; ns = 0; fails = 0; lastErr = ''; lastStart = 0; lang = (opts && opts.language) || '';
         pend = { res, rej }; set('starting'); open();
       });
     }

@@ -177,12 +177,22 @@ function sndPlay(kind,inSecs){if(!SND.on)return;const a=sndCtx();if(!a)return;co
 function sndCancel(){SND.nodes.forEach(o=>{try{o.onended=null;o.stop()}catch(e){}});SND.nodes=[]}
 function sndPlan(){sndCancel();if(!S.timer.run||!SND.on)return;const left=LIMIT-elapsed();if(left>WARN)sndPlay('five',left-WARN);if(left>0)sndPlay('end',left)}
 function timerSave(){ls.set('timer',JSON.stringify(S.timer))}
+/* Cronómetro compartido (versión web): uno por equipo y evaluación, guardado en el equipo (teams/eNN.tm_f3). Lo maneja la docente y todos los que entran lo ven andar. */
+const tmKey=()=>'tm_'+S.ev;
+const tmShared=()=>!!(S.db&&typeof WEB!=='undefined'&&WEB&&WEB.mode==='web');
+function tmPull(){if(!tmShared())return;const t=(S.teams||[]).find(x=>x.id===S.team),r=t&&t[tmKey()];
+  const N=r&&typeof r.acc==='number'?{run:!!r.run,start:Number(r.start)||0,acc:r.acc}:{run:false,start:0,acc:0},O=S.timer;
+  if(O.run===N.run&&O.start===N.start&&O.acc===N.acc)return;const began=!O.run&&N.run&&!N.acc&&Date.now()-N.start<6000;
+  S.timer=N;sndCancel();if(N.run){sndPlan();if(began)sndPlay('start')}}
+function tmPush(){if(!tmShared()){timerSave();return}if(!isOwn())return;const v={run:S.timer.run,start:S.timer.start,acc:S.timer.acc};
+  const t=(S.teams||[]).find(x=>x.id===S.team);if(t)t[tmKey()]=v;
+  S.db.doc('teams/'+S.team).set({[tmKey()]:{...v,at:Date.now()}},{merge:true}).catch(()=>setSync('No se pudo guardar el cronómetro'))}
 (function(){try{const T=JSON.parse(ls.get('timer')||'null');if(T&&typeof T.acc==='number'&&(!T.run||Date.now()-T.start<3*3600e3))S.timer={run:!!T.run,start:Number(T.start)||0,acc:T.acc}}catch(e){}
   /* si la página se recargó con el cronómetro andando, los avisos se vuelven a programar con el primer clic */
   document.addEventListener('pointerdown',()=>{if(S.timer.run&&SND.on&&!SND.nodes.length&&LIMIT-elapsed()>0)sndPlan()},true)})();
-function tick(){const c=$('#clock');if(!c)return;const left=LIMIT-elapsed();const a=Math.abs(left),mm=Math.floor(a/60),ss=Math.floor(a%60);
+function tick(){tmPull();const c=$('#clock');if(!c)return;const ro=tmShared()&&!isOwn();const rb=document.querySelector('[data-act="treset"]');if(rb)rb.hidden=ro;const left=LIMIT-elapsed();const a=Math.abs(left),mm=Math.floor(a/60),ss=Math.floor(a%60);
   c.textContent=(left<0?'+':'')+String(mm).padStart(2,'0')+':'+String(ss).padStart(2,'0');
-  c.className='clock'+(left<0?' over':left<=WARN?' warn':'');const b=$('#tgo');if(b)b.textContent=S.timer.run?'Pausar':(S.timer.acc?'Continuar':'Iniciar');
+  c.className='clock'+(left<0?' over':left<=WARN?' warn':'');const b=$('#tgo');if(b){b.hidden=ro;b.textContent=S.timer.run?'Pausar':(S.timer.acc?'Continuar':'Iniciar')}
   const sb=$('#tsnd');if(sb){sb.textContent=SND.on?'Sonido: sí':'Sonido: no';sb.setAttribute('aria-pressed',SND.on?'true':'false')}
   liveTick()}
 setInterval(tick,500);
@@ -629,8 +639,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   else if(a==='toc'){S.toc=!S.toc;ls.set('toc',S.toc?'1':'0');const x=$('#docBox');if(x)x.classList.toggle('toc-off',!S.toc)}
   else if(a==='ex'){S.ex=v;if(S.paneMin==='exp'){S.paneMin='';ls.set('panemin','');layout()}renderDossier();$('#tab-expediente').scrollTop=0}
   else if(a==='goto'){const e=document.getElementById(v);e&&e.scrollIntoView({block:'start',behavior:'smooth'})}
-  else if(a==='tgo'){const T=S.timer;if(T.run){T.acc=elapsed();T.run=false;sndCancel()}else{const fresh=!T.acc;T.start=Date.now();T.run=true;sndPlan();if(fresh)sndPlay('start')}timerSave();tick()}
-  else if(a==='treset'){S.timer={run:false,start:0,acc:0};sndCancel();timerSave();tick()}
+  else if(a==='tgo'){if(tmShared()&&!isOwn())return;const T=S.timer;if(T.run){T.acc=elapsed();T.run=false;sndCancel()}else{const fresh=!T.acc;T.start=Date.now();T.run=true;sndPlan();if(fresh)sndPlay('start')}tmPush();tick()}
+  else if(a==='treset'){if(tmShared()&&!isOwn())return;S.timer={run:false,start:0,acc:0};sndCancel();tmPush();tick()}
   else if(a==='tsnd'){SND.on=!SND.on;ls.set('tsnd',SND.on?'1':'0');if(SND.on){sndPlay('start');sndPlan()}else sndCancel();tick()}
   else if(a==='spk'){spkMark(v)}
   else if(a==='recagain'){S.recd&&S.recd.again()}
@@ -713,7 +723,7 @@ async function boot(){renderAll();const C=window.claude;const use=n=>C&&C.use?C.
   use('recorder').then(r=>{S.recd=r;S.recOn=ls.get('recaudio')?ls.get('recaudio')==='1':!!WEB.owner;if(r)r.onState(e=>{if(e.state==='idle'){if(e.file)S.recFile=e.file}renderNotes()});renderNotes()});
   use('dictation').then(d=>{S.dict=d;if(d){d.onFinal(e=>onDictFinal(e.text));d.onPartial(e=>{S.dictPartial=e.text;const p=$('#partial');if(p&&S.dictTarget==='transcript')p.textContent=e.text});
     d.onState(e=>{S.dictState=e.state;if(e.state==='idle'&&e.reason==='hidden')setSync('El dictado se detuvo al ocultar la pestaña');
-      if(e.state==='listening'&&e.reason==='retrying'){S.dictWarn='El dictado se cortó y se está reconectando solo'+(e.detail==='hidden'?' (el navegador lo pausa mientras esta pestaña no está a la vista)':e.detail==='network'?' (error de red)':'')+'.'+(S.recd&&S.recd.active()?' El audio se sigue grabando.':'');setSync('Dictado reconectando…')}
+      if(e.state==='listening'&&e.reason==='retrying'){S.dictWarn=(e.detail==='no-speech'?'La transcripción está abierta pero no le llega voz: revisa qué micrófono usa el navegador o prueba desmarcando la grabación de audio':e.detail==='network'?'El navegador no logra conectarse a su servicio de transcripción (error de red); sigue intentando solo. Si no parte, usa Chrome u otra red':'La transcripción se cortó y se está reconectando sola'+(e.detail==='hidden'?' (el navegador la pausa mientras esta pestaña no está a la vista)':e.detail?' (motivo: '+e.detail+')':''))+'.'+(S.recd&&S.recd.active()?' El audio se sigue grabando.':'');setSync('Dictado reconectando…')}
       else if(e.state==='listening'||e.state==='idle'){if(S.dictWarn)setSync('');S.dictWarn=''}
       if(e.state==='idle'&&e.reason&&!['stopped','viewer_stopped','hidden','completed','not_granted'].includes(e.reason)){S.dictErr=e.detail==='audio-capture'?'El dictado no encontró un micrófono. Revisa cuál está elegido como entrada de audio en el computador.':'El dictado se cortó: el navegador no logró conectarse a su servicio de reconocimiento de voz'+(e.detail==='network'?' (error de red)':'')+'. Prueba con otra red, por ejemplo el internet del celular, o usa el dictado del computador dentro del cuadro de transcripción (en Mac: tecla de micrófono o Fn dos veces).';setSync('El dictado se cortó')}
       else if(e.state==='listening')S.dictErr='';renderNotes();renderQA()})}renderNotes();renderQA()});
