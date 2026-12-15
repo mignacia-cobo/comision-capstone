@@ -35,7 +35,7 @@ const canQ=x=>isOwn()||x.seat===cs();
 const cs=()=>S.ev==='f2'?'doc':S.seat; /* en Fase 2 evalúa solo el docente de la asignatura */
 const team=()=>S.teams.find(t=>t.id===S.team)||null;
 const seat=id=>S.seats.find(s=>s.id===(id||cs()))||null;
-const seatName=s=>s?(s.name?`${s.name} (${s.label})`:s.label):'';
+const seatName=s=>{if(!s)return'';const n=s.name||(!WEB.owner&&s.id===WEB.seat?WEB.name:'');return n?`${n} (${s.label})`:s.label};
 const key=()=>`${S.ev}_${S.team}`;
 const evalId=(sid,tid)=>`${S.ev}_${tid||S.team}_${sid||cs()}`;
 
@@ -160,9 +160,26 @@ function renderHead(){const t=team();if(!t){put('#head',`<div class="empty">${S.
       <label class="field">Sala <input type="text" id="sala" data-act="sala" value="${esc(salaOf(t))}" placeholder="${isOwn()?'Sala o lugar':'—'}" style="width:130px" ${isOwn()?'':'disabled'}></label>${S.ev==='f2'&&t.ava_f2?`<span class="hint">Entrega en el AVA revisada el ${esc(t.ava_f2.at)}</span>`:''}</div>`);
   tick()}
 function elapsed(){const T=S.timer;return T.acc+(T.run?(Date.now()-T.start)/1000:0)}
+/* Sonidos del cronómetro: al iniciar, cuando quedan 5 minutos y al cumplirse el tiempo.
+   Se programan en el reloj de audio del navegador, así suenan aunque la pestaña esté en segundo plano. */
+const WARN=5*60;const SND={ctx:null,nodes:[],on:ls.get('tsnd')!=='0'};
+function sndCtx(){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{if(!SND.ctx)SND.ctx=new C();if(SND.ctx.state==='suspended')SND.ctx.resume().catch(()=>{})}catch(e){return null}return SND.ctx}
+function sndTone(at,f,dur,vol){const a=SND.ctx,o=a.createOscillator(),g=a.createGain();o.type='triangle';o.frequency.value=f;const v=vol||.45;
+  g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(v,at+.02);g.gain.setValueAtTime(v,Math.max(at+.03,at+dur-.06));g.gain.exponentialRampToValueAtTime(.0001,at+dur);
+  o.connect(g);g.connect(a.destination);o.start(at);o.stop(at+dur+.03);SND.nodes.push(o);o.onended=()=>{SND.nodes=SND.nodes.filter(x=>x!==o)}}
+const SNDP={start:[[660,0,.16],[880,.2,.3]],five:[[880,0,.22],[880,.34,.22],[880,.68,.22]],end:[[523,0,.55],[523,.75,.55],[392,1.5,.9]]};
+function sndPlay(kind,inSecs){if(!SND.on)return;const a=sndCtx();if(!a)return;const t=a.currentTime+Math.max(0,inSecs||0)+.03;SNDP[kind].forEach(([f,d,l])=>sndTone(t+d,f,l))}
+function sndCancel(){SND.nodes.forEach(o=>{try{o.onended=null;o.stop()}catch(e){}});SND.nodes=[]}
+function sndPlan(){sndCancel();if(!S.timer.run||!SND.on)return;const left=LIMIT-elapsed();if(left>WARN)sndPlay('five',left-WARN);if(left>0)sndPlay('end',left)}
+function timerSave(){ls.set('timer',JSON.stringify(S.timer))}
+(function(){try{const T=JSON.parse(ls.get('timer')||'null');if(T&&typeof T.acc==='number'&&(!T.run||Date.now()-T.start<3*3600e3))S.timer={run:!!T.run,start:Number(T.start)||0,acc:T.acc}}catch(e){}
+  /* si la página se recargó con el cronómetro andando, los avisos se vuelven a programar con el primer clic */
+  document.addEventListener('pointerdown',()=>{if(S.timer.run&&SND.on&&!SND.nodes.length&&LIMIT-elapsed()>0)sndPlan()},true)})();
 function tick(){const c=$('#clock');if(!c)return;const left=LIMIT-elapsed();const a=Math.abs(left),mm=Math.floor(a/60),ss=Math.floor(a%60);
   c.textContent=(left<0?'+':'')+String(mm).padStart(2,'0')+':'+String(ss).padStart(2,'0');
-  c.className='clock'+(left<0?' over':left<=120?' warn':'');const b=$('#tgo');if(b)b.textContent=S.timer.run?'Pausar':(S.timer.acc?'Continuar':'Iniciar')}
+  c.className='clock'+(left<0?' over':left<=WARN?' warn':'');const b=$('#tgo');if(b)b.textContent=S.timer.run?'Pausar':(S.timer.acc?'Continuar':'Iniciar');
+  const sb=$('#tsnd');if(sb){sb.textContent=SND.on?'Sonido: sí':'Sonido: no';sb.setAttribute('aria-pressed',SND.on?'true':'false')}
+  liveTick()}
 setInterval(tick,500);
 
 function renderTabs(){if(!TABS.some(([id])=>id===S.tab))S.tab='trabajo';
@@ -190,18 +207,38 @@ window.addEventListener('resize',setTop);if(window.ResizeObserver)new ResizeObse
 
 /* ---------- apuntes y dictado ---------- */
 function notesBlank(){return{key:key(),ev:S.ev,team:S.team,seat:cs(),text:'',transcript:'',at:0}}
+/* Quién habla: cada clic deja una marca con la hora en la transcripción y suma el tiempo de esa persona. */
+const mmss=x=>{x=Math.max(0,Math.round(x));return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
+function spkNames(t){const f=(t.members||[]).map(m=>first(m.name));
+  const out=(t.members||[]).map((m,i)=>{if(f.filter(x=>x===f[i]).length<2)return f[i];const p=String(m.name||'').trim().split(/\s+/);return f[i]+' '+((p[p.length>3?2:1]||'')[0]||'')+'.'});
+  return out.concat(['Comisión'])}
+function spkCur(n){const a=(n&&n.spk)||[];const l=a[a.length-1];return l&&l.n&&Date.now()-l.at<4*3600e3?l.n:''}
+function spkTotals(n){const a=(n&&n.spk)||[],o={};a.forEach((e,i)=>{if(!e.n)return;const nx=a[i+1];const end=nx?nx.at:(Date.now()-e.at<4*3600e3?Date.now():e.at);o[e.n]=(o[e.n]||0)+Math.max(0,end-e.at)/1000});return o}
+function spkLine(n){const o=spkTotals(n),k=Object.keys(o);return k.length?'Tiempo de palabra: '+k.map(x=>`${x} ${mmss(o[x])}`).join(' · '):''}
+function spkMark(name){if(!cs()||S.readOnly||!team())return;if(!S.myNotes)S.myNotes=notesBlank();const n=S.myNotes;const cur=spkCur(n);
+  if(!name&&!cur)return;if(name===cur)name='';n.spk=(n.spk||[]).concat([{n:name,at:Date.now()}]).slice(-400);
+  if(name){const T=S.timer;const when=(T.run||T.acc)?mmss(elapsed()):new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'});
+    n.transcript=(n.transcript?n.transcript.replace(/\s+$/,'')+'\n':'')+`[${when} ${name}] `}
+  clearTimeout(timers[notesPath()]);delete timers[notesPath()];save(notesPath(),{...n,at:Date.now()});renderNotes()}
+function listening(){return S.dictState!=='idle'&&S.dictTarget==='transcript'||!!(S.recd&&S.recd.active())}
+function liveTick(){const a=$('#spkTot');if(a&&S.myNotes){const l=spkLine(S.myNotes);if(a.textContent!==l)a.textContent=l}
+  const r=$('#recT');if(r)r.textContent=S.recd&&S.recd.active()?'● Grabando audio '+mmss(S.recd.seconds()):''}
 function renderNotes(){const t=team();if(!t){put('#notes','');return}
   const n=S.myNotes||notesBlank();const can=cs()&&!S.readOnly;
-  const dOn=S.dictState!=='idle'&&S.dictTarget==='transcript';
+  const dOn=S.dictState!=='idle'&&S.dictTarget==='transcript';const on=listening();const cur=spkCur(n);const rf=S.recFile;
   put('#notes',`<div class="row" style="justify-content:space-between"><h2>Mis apuntes</h2><span class="hint">${cs()?esc(seatName(seat())):'Sin rol elegido'}</span></div>
     <textarea id="nText" data-act="ntext" rows="5" placeholder="Escribe lo que observas: qué muestran, qué falta, quién expone cada parte…" ${can?'':'disabled'}>${esc(n.text)}</textarea>
+    <div class="spk" role="group" aria-label="Quién está hablando"><span class="hint">Quién habla:</span>${spkNames(t).map(x=>`<button class="btn sm ${cur===x?'spk-on':''}" data-act="spk" data-v="${esc(x)}" aria-pressed="${cur===x}" ${can?'':'disabled'} title="${cur===x?'Marcar que dejó de hablar':'Marcar que empieza a hablar'}">${esc(x)}</button>`).join('')}</div>
+    <span class="hint" id="spkTot">${esc(spkLine(n))}</span>
     <div class="row" style="justify-content:space-between"><h2>Transcripción por dictado</h2>
-      ${S.dict?`<button class="btn sm ${dOn?'rec':''}" data-act="dict" data-v="transcript" ${can?'':'disabled'}>${dOn?'■ Detener':'● Escuchar la presentación'}</button>`:''}</div>
+      ${S.dict||S.recd?`<button class="btn sm ${on?'rec':''}" data-act="dict" data-v="transcript" ${can?'':'disabled'}>${on?'■ Detener':'● Escuchar la presentación'}</button>`:''}</div>
+    ${S.recd?`<div class="row"><label class="field"><input type="checkbox" id="recChk" ${S.recOn?'checked':''} ${on?'disabled':''}> Grabar también el audio en este computador</label><span class="hint rec-t" id="recT"></span></div>`:''}
     ${S.dict?'':`<span class="hint">El dictado solo está disponible en Chrome o Edge. Puedes pegar o escribir la transcripción.</span>`}
     <textarea id="nTr" data-act="ntr" rows="4" placeholder="Aquí se agrega lo que capte el micrófono. También puedes editarlo." ${can?'':'disabled'}>${esc(n.transcript)}</textarea>
-    <div class="partial" id="partial">${dOn?esc(S.dictPartial):''}</div>${S.dictErr?`<div class="banner">${esc(S.dictErr)}</div>`:''}
+    <div class="partial" id="partial">${dOn?esc(S.dictPartial):''}</div>${S.dictWarn?`<div class="banner">${esc(S.dictWarn)}</div>`:''}${S.dictErr?`<div class="banner">${esc(S.dictErr)}</div>`:''}${S.recErr?`<div class="banner">${esc(S.recErr)}</div>`:''}
+    ${rf&&!on?`<div class="row"><span class="hint">Audio guardado en Descargas: ${esc(rf.filename)} (${mmss(rf.secs)})</span><button class="btn sm ghost" data-act="recagain">Descargar de nuevo</button></div>`:''}
     <div id="others"></div>`);
-  renderOthers()}
+  renderOthers();liveTick()}
 function renderOthers(){const el=$('#others');if(!el)return;
   const o=S.ev==='f2'?[]:Object.values(S.notesDocs).filter(d=>d.seat!==cs()&&((d.text||'').trim()||(d.transcript||'').trim()));
   el.innerHTML=o.length?`<div class="others"><div class="sec-label">Apuntes de otros evaluadores</div>${o.map(d=>`<div class="other"><b>${esc(seatName(seat(d.seat))||d.seat)}</b><p>${esc(d.text||'')}${d.transcript?`\n[Dictado] ${esc(d.transcript)}`:''}</p></div>`).join('')}</div>`:''}
@@ -330,7 +367,7 @@ async function analyze(id){const x=qaItem(id);if(!x||!S.sample)return;if(!(x.a||
 /* ---------- rúbrica ---------- */
 function blankEval(){return{ev:S.ev,team:S.team,seat:cs(),g:{},m:{},obs:{},om:{},ai:{},gen:'',closed:false,closedAt:0,at:0}}
 function mine(){const id=evalId();if(S.mineId!==id||!S.mine){S.mineId=id;const d=S.mine=clone(S.evalDocs[id]||blankEval());['g','m','obs','om','ai'].forEach(k=>{d[k]=d[k]||{}});d.gen=d.gen||''}return S.mine}
-function stamp(d){d.at=Date.now();d.role=(seat()||{}).role||'';return d}
+function stamp(d){d.at=Date.now();d.role=(seat()||{}).role||'';const sn=(seat()||{}).name||(!WEB.owner?WEB.name:'');if(sn)d.by=sn;return d}
 function saveMine(){if(!cs())return;const id=evalId();clearTimeout(timers['evals/'+id]);delete timers['evals/'+id];const d=stamp(mine());S.evalDocs[id]=clone(d);save('evals/'+id,clone(d))}
 function touchEval(){if(!cs())return;const id=evalId(),d=mine();S.evalDocs[id]=clone(d);saveSoon('evals/'+id,()=>clone(stamp(d)),1200)}
 function afterEval(){renderRubric();renderSide();renderPauta();renderCurso()}
@@ -573,8 +610,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   else if(a==='toc'){S.toc=!S.toc;ls.set('toc',S.toc?'1':'0');const x=$('#docBox');if(x)x.classList.toggle('toc-off',!S.toc)}
   else if(a==='ex'){S.ex=v;if(S.paneMin==='exp'){S.paneMin='';ls.set('panemin','');layout()}renderDossier();$('#tab-expediente').scrollTop=0}
   else if(a==='goto'){const e=document.getElementById(v);e&&e.scrollIntoView({block:'start',behavior:'smooth'})}
-  else if(a==='tgo'){const T=S.timer;if(T.run){T.acc=elapsed();T.run=false}else{T.start=Date.now();T.run=true}tick()}
-  else if(a==='treset'){S.timer={run:false,start:0,acc:0};tick()}
+  else if(a==='tgo'){const T=S.timer;if(T.run){T.acc=elapsed();T.run=false;sndCancel()}else{const fresh=!T.acc;T.start=Date.now();T.run=true;sndPlan();if(fresh)sndPlay('start')}timerSave();tick()}
+  else if(a==='treset'){S.timer={run:false,start:0,acc:0};sndCancel();timerSave();tick()}
+  else if(a==='tsnd'){SND.on=!SND.on;ls.set('tsnd',SND.on?'1':'0');if(SND.on){sndPlay('start');sndPlan()}else sndCancel();tick()}
+  else if(a==='spk'){spkMark(v)}
+  else if(a==='recagain'){S.recd&&S.recd.again()}
   else if(a==='lv'){if(!cs()||S.readOnly)return;const d=mine();if(d.closed)return;const n=Number(b.dataset.n),m=b.dataset.m,l=b.dataset.l;
     if(!m){if(d.g[n]===l)delete d.g[n];else d.g[n]=l;delete d.ai[n]}
     else if(m==='*'){team().members.forEach(x=>{(d.m[x.id]=d.m[x.id]||{})[n]=l;delete d.ai[x.id+'_'+n]})}
@@ -615,9 +655,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   else if(a==='copysaved'){const x=qaItem(v);x&&copy(x.text,b)}
   else if(a==='copypauta')copy(pautaText(team()),b);
   else if(a==='csv'){S.dl.save({filename:`comision_capstone_${S.ev}.csv`,data:csv()}).catch(()=>{})}
-  else if(a==='dict'){if(!S.dict||!cs())return;
-    if(S.dictState!=='idle'){S.dict.stop().catch(()=>{});return}
-    S.dictTarget=v;S.dictPartial='';S.dictErr='';S.dict.start(S.dictNoLang?undefined:{language:'es'}).catch(e=>{if(e&&e.code==='unavailable'&&!S.dictNoLang){S.dictNoLang=true;setSync('Dictado: vuelve a presionar')}else if(e&&e.code==='not_granted'){S.dict=null;renderNotes();renderQA()}})}
+  else if(a==='dict'){if(!cs())return;const tr=v==='transcript';const recOn=!!(S.recd&&S.recd.active());
+    if(S.dictState!=='idle'||(tr&&recOn)){if(S.dictState!=='idle'&&S.dict)S.dict.stop().catch(()=>{});if(recOn&&(tr||S.dictTarget==='transcript')){S.recd.stop().catch(()=>{});spkMark('')}S.dictWarn='';renderNotes();return}
+    if(tr&&S.recd&&S.recOn){S.recErr='';S.recFile=null;S.recd.start(key()).then(()=>renderNotes()).catch(e=>{S.recErr='No se pudo grabar el audio'+(e&&e.name==='NotAllowedError'?': falta el permiso del micrófono en el navegador.':e&&e.name==='NotFoundError'?': no se encontró un micrófono.':'.');renderNotes()})}
+    if(!S.dict){renderNotes();return}
+    S.dictTarget=v;S.dictPartial='';S.dictErr='';S.dictWarn='';S.dict.start(S.dictNoLang?undefined:{language:'es'}).catch(e=>{if(e&&e.code==='unavailable'&&!S.dictNoLang){S.dictNoLang=true;setSync('Dictado: vuelve a presionar')}else if(e&&e.code==='not_granted'){S.dict=null;renderNotes();renderQA()}})}
 });
 document.addEventListener('input',ev=>{const el=ev.target,a=el.dataset&&el.dataset.act;if(!a)return;
   if(a==='ntext'||a==='ntr'){if(!S.myNotes)S.myNotes=notesBlank();if(a==='ntext')S.myNotes.text=el.value;else S.myNotes.transcript=el.value;touchNotes()}
@@ -636,6 +678,7 @@ document.addEventListener('change',ev=>{const el=ev.target;
   else if(el.id==='inbAutoChk'){AUTO.on=el.checked;ls.set('inbAuto',el.checked?'1':'0');AUTO.tries={};AUTO.err='';inbAuto()}
   else if(el.id==='inbSound'){INB.sound=el.checked;ls.set('inbSound',el.checked?'1':'0');if(el.checked)inbBeep(true)}
   else if(el.id==='teamSel')pickTeam(el.value);
+  else if(el.id==='recChk'){S.recOn=el.checked;ls.set('recaudio',el.checked?'1':'0')}
   else if(el.id==='tier'){S.tier=el.value;ls.set('tier',S.tier)}});
 document.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='findIn'){ev.preventDefault();findGo(ev.shiftKey?-1:1)}if(ev.key==='Enter'&&ev.target.id==='chatIn'){ev.preventDefault();chatSend()}if(ev.key==='Enter'&&ev.target.id==='askIn'){ev.preventDefault();addAsk()}if(ev.key==='Enter'&&ev.target.id==='qNew'){ev.preventDefault();$('[data-act="qnew"]').click()}});
 
@@ -646,8 +689,11 @@ function onDictFinal(text){if(!text)return;const tg=S.dictTarget;
 async function boot(){renderAll();const C=window.claude;const use=n=>C&&C.use?C.use(n).catch(()=>null):Promise.resolve(null);
   use('sample').then(s=>{S.sample=s;renderAI();renderQA();renderRubric()});
   use('downloads').then(d=>{S.dl=d;renderCurso();renderRubric()});
+  use('recorder').then(r=>{S.recd=r;S.recOn=ls.get('recaudio')?ls.get('recaudio')==='1':!!WEB.owner;if(r)r.onState(e=>{if(e.state==='idle'){if(e.file)S.recFile=e.file}renderNotes()});renderNotes()});
   use('dictation').then(d=>{S.dict=d;if(d){d.onFinal(e=>onDictFinal(e.text));d.onPartial(e=>{S.dictPartial=e.text;const p=$('#partial');if(p&&S.dictTarget==='transcript')p.textContent=e.text});
     d.onState(e=>{S.dictState=e.state;if(e.state==='idle'&&e.reason==='hidden')setSync('El dictado se detuvo al ocultar la pestaña');
+      if(e.state==='listening'&&e.reason==='retrying'){S.dictWarn='El dictado se cortó y se está reconectando solo'+(e.detail==='hidden'?' (el navegador lo pausa mientras esta pestaña no está a la vista)':e.detail==='network'?' (error de red)':'')+'.'+(S.recd&&S.recd.active()?' El audio se sigue grabando.':'');setSync('Dictado reconectando…')}
+      else if(e.state==='listening'||e.state==='idle'){if(S.dictWarn)setSync('');S.dictWarn=''}
       if(e.state==='idle'&&e.reason&&!['stopped','viewer_stopped','hidden','completed','not_granted'].includes(e.reason)){S.dictErr=e.detail==='audio-capture'?'El dictado no encontró un micrófono. Revisa cuál está elegido como entrada de audio en el computador.':'El dictado se cortó: el navegador no logró conectarse a su servicio de reconocimiento de voz'+(e.detail==='network'?' (error de red)':'')+'. Prueba con otra red, por ejemplo el internet del celular, o usa el dictado del computador dentro del cuadro de transcripción (en Mac: tecla de micrófono o Fn dos veces).';setSync('El dictado se cortó')}
       else if(e.state==='listening')S.dictErr='';renderNotes();renderQA()})}renderNotes();renderQA()});
   const[db,user]=await Promise.all([use('db'),use('user')]);S.db=db;S.user=user;S.ready=true;

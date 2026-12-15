@@ -126,6 +126,11 @@ mark.cur{background:var(--accent);color:var(--accent-fg);outline-color:var(--acc
 .btn.sm{padding:3px 9px;font-size:12.5px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .btn.rec{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.spk{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.btn.spk-on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:600}
+.rec-t{color:var(--bad);font-variant-numeric:tabular-nums}
+.gate-f{justify-content:space-between;gap:12px;font-size:14px}
+.gate-f input,.gate-f select{flex:0 1 240px;min-width:0}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tabrow{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 12px;border-bottom:1px solid var(--line);margin:0 0 10px}
 .tabs{display:flex;gap:2px;overflow-x:auto}
@@ -315,7 +320,7 @@ body.web.eng-manual label.field:has(#tier),body.web.eng-mixed label.field:has(#t
     <section class="card pad" id="head"></section>
     <div id="center">
       <div class="tabrow"><div class="tabs" role="tablist" id="tabs"></div>
-        <div class="timer" title="Tiempo de presentación: máximo 20:00"><span class="clock" id="clock">20:00</span><button class="btn primary sm" data-act="tgo" id="tgo">Iniciar</button><button class="btn sm" data-act="treset" title="Reiniciar el cronómetro" aria-label="Reiniciar el cronómetro">↺</button></div></div>
+        <div class="timer" title="Tiempo de presentación: máximo 20:00"><span class="clock" id="clock">20:00</span><button class="btn primary sm" data-act="tgo" id="tgo">Iniciar</button><button class="btn sm" data-act="treset" title="Reiniciar el cronómetro" aria-label="Reiniciar el cronómetro">↺</button><button class="btn sm ghost" data-act="tsnd" id="tsnd" title="Aviso sonoro al iniciar, cuando quedan 5 minutos y al cumplirse el tiempo">Sonido: sí</button></div></div>
       <div id="tab-trabajo" class="tabpane">
         <section class="pane" id="pane-exp" aria-label="Expediente">
           <div class="pane-h"><h2>Expediente</h2><div class="seg sm" id="exTabs" role="group" aria-label="Sección del expediente"></div>
@@ -347,7 +352,7 @@ body.web.eng-manual label.field:has(#tier),body.web.eng-mixed label.field:has(#t
 <script src="vendor/firebase-auth-compat.js"></script>
 <script src="vendor/firebase-firestore-compat.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="config.js"></script>
-<script src="firebase-adapter.js"></script>
+<script src="config.js?v=20261215"></script>
+<script src="firebase-adapter.js?v=20261215"></script>
 </body>
 </html>

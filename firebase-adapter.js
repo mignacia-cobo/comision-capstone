@@ -95,16 +95,15 @@
     me = user;
     const email = String(user.email || '').toLowerCase();
     gateBusy('Comprobando tu acceso…');
-    let owner = false, seat = null;
+    let owner = false, seat = null, seatNm = '';
     try { await db.doc('private/owner').get(); owner = true; }
     catch (e) { if (e.code !== 'permission-denied') return gateError(e, () => enter(user)); }
     if (!owner) {
-      try { const d = await db.doc('access/' + email).get(); if (d.exists) seat = d.data().seat || null; }
+      try { const d = await db.doc('access/' + email).get(); if (d.exists) { seat = d.data().seat || null; seatNm = String(d.data().name || ''); } }
       catch (e) { if (e.code !== 'permission-denied') return gateError(e, () => enter(user)); }
     }
     if (!owner && !seat) {
-      gateShow(`<p><b>La cuenta ${esc(email)} no tiene acceso a este panel.</b></p><p class="hint">Pídele a la docente de la asignatura que agregue este correo a la comisión. Si eres la docente, revisa que tu correo esté escrito en las reglas de Firestore.</p><div class="row"><button class="btn primary" id="gOut">Usar otra cuenta</button></div>`);
-      $('#gOut').onclick = signOut; return;
+      return gateJoin(user, email);
     }
     let rub, tpl;
     try { [rub, tpl] = await Promise.all([db.doc('config/rubrics').get(), db.doc('config/tpl_f2').get()]); }
@@ -121,20 +120,75 @@
     if (owner) { try { const c = await db.doc('private/claude').get(); if (c.exists && c.data().key) { ENG.key = String(c.data().key); ENG.scope = c.data().scope === 'all' ? 'all' : 'asks'; } } catch (e) { /* sin clave */ } }
     /* motor de lo propio: 'api' (clave para todo), 'local' (Claude Code de este computador), 'mixed' (clave solo para la comisión; lo propio por copiar y pegar) o 'manual' */
     window.PANEL = {
-      mode: 'web', owner, seat: owner ? 'doc' : seat, email, name: user.displayName || email, tab: Math.random().toString(36).slice(2, 10),
+      mode: 'web', owner, seat: owner ? 'doc' : seat, email, name: (!owner && seatNm) || user.displayName || email, tab: Math.random().toString(36).slice(2, 10),
       get engine() { if (!owner) return 'none'; const o = ownEngine(); return o === 'manual' && ENG.key ? 'mixed' : o; },
       get askEngine() { return owner ? askEngine() : 'manual'; },
       get hint() { const o = ownEngine(); let h = o === 'local' ? 'Claude responde aquí mismo, con tu sesión de Claude Code en este computador.' : o === 'api' ? 'Claude responde aquí mismo, con la clave de la API.' : 'Cada consulta abre una ventana para copiarla a tu sesión de Claude y pegar la respuesta.'; if (ENG.key && o !== 'api') h += ' Las consultas de la comisión se responden solas con la clave.'; return h; }
     };
     if (owner && BR.on) ping(1500);
+    if (owner) watchAccess();
     window.PANEL_DATA = { RUB, LVIDX, TPL_F2: tpl.exists ? tpl.data().b64 : '' };
-    const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), downloads };
+    const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js';
-    s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); };
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215';
+    s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
+  }
+
+  /* ---------- ingreso de la comisión con código de invitación ----------
+     Quien no está en la lista puede entrar con el código que entrega la docente: elige su puesto, escribe su nombre
+     y queda registrado con su cuenta de Google. Las reglas de Firestore validan el código y que el puesto esté libre. */
+  const CSEATS = SEATS.filter(x => x[0] !== 'doc');
+  function gateJoin(user, email, msg, keep) {
+    const k = keep || {};
+    gateShow(`<p><b>Ingreso de la comisión evaluadora</b></p><p class="hint">Entraste como ${esc(email)}. Para evaluar, escribe el código que te entregó la docente de la asignatura, tu nombre y el puesto que te indicaron.</p>
+      ${msg ? `<div class="banner">${esc(msg)}</div>` : ''}
+      <label class="field gate-f">Código de invitación <input type="text" id="jCode" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(k.code || '')}"></label>
+      <label class="field gate-f">Tu nombre <input type="text" id="jName" maxlength="80" value="${esc(k.name != null ? k.name : (user.displayName || ''))}"></label>
+      <label class="field gate-f">Tu rol <select id="jSeat">${CSEATS.map(([id, label]) => `<option value="${id}" ${k.seat === id ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <div class="row"><button class="btn primary" id="jGo">Entrar a evaluar</button><button class="btn" id="gOut">Usar otra cuenta</button></div>
+      <p class="hint">Si la docente ya agregó tu correo y aun así ves esta pantalla, revisa que hayas entrado con esa misma cuenta.</p>`);
+    $('#gOut').onclick = signOut;
+    $('#jGo').onclick = async () => {
+      const code = $('#jCode').value.trim().toUpperCase(), name = $('#jName').value.trim().replace(/\s+/g, ' '), pick = $('#jSeat').value;
+      const again = m => gateJoin(user, email, m, { code, name, seat: pick });
+      if (code.length < 6) return again('Escribe el código de invitación completo.');
+      if (name.length < 2) return again('Escribe tu nombre.');
+      gateBusy('Registrando tu acceso…');
+      const order = [pick].concat(CSEATS.map(x => x[0]).filter(x => x !== pick));
+      for (const seat of order) {
+        try {
+          const b = db.batch();
+          b.set(db.doc('claims/' + seat), { mail: email, code, at: Date.now() });
+          b.set(db.doc('access/' + email), { seat, name, code, self: true, at: Date.now() });
+          await b.commit();
+          if (seat !== pick) lsSet('joinNote', 'El puesto que elegiste ya estaba ocupado: quedaste como ' + (CSEATS.find(x => x[0] === seat) || [])[1] + '.');
+          return enter(user);
+        } catch (e) {
+          if (e.code !== 'permission-denied') return gateError(e, () => gateJoin(user, email, '', { code, name, seat: pick }));
+        }
+      }
+      again('No se pudo registrar tu acceso. Revisa el código con la docente; si el código está bien, puede que los cuatro puestos de la comisión ya estén ocupados.');
+    };
+  }
+  /* la docente mantiene al día los nombres de quienes entraron con código */
+  let accessUnsub = null;
+  function watchAccess() {
+    if (accessUnsub) return;
+    try {
+      accessUnsub = db.collection('access').onSnapshot(async sn => {
+        const self = sn.docs.map(d => d.data()).filter(d => d.self && d.seat && d.name); if (!self.length) return;
+        try {
+          const cur = await db.doc('config/seats').get();
+          const seats = (cur.exists && cur.data().seats) || SEATS.map(([id]) => ({ id, name: '' }));
+          let ch = false;
+          self.forEach(a => { let x = seats.find(q => q.id === a.seat); if (!x) { x = { id: a.seat, name: '' }; seats.push(x); } if (x.name !== a.name) { x.name = a.name; ch = true; } });
+          if (ch) await db.doc('config/seats').set({ seats });
+        } catch (e) { /* se reintenta con el próximo cambio */ }
+      }, () => {});
+    } catch (e) { /* sin permiso: no es la docente */ }
   }
   const userSvc = (u, owner) => ({ can: async () => true, isOwner: async () => owner, canEdit: async () => owner, id: async () => u.uid, me: async () => ({ id: u.uid, name: u.displayName || '' }) });
 
@@ -160,17 +214,22 @@
   }
   async function adminModal() {
     openModal(`<h2>Comisión y datos</h2><p class="hint">Cargando…</p>`);
-    let seats = [], acc = {};
+    let seats = [], acc = {}, accNm = {}, inv = [], invOk = true;
     try {
       const [s, a] = await Promise.all([db.doc('config/seats').get(), db.collection('access').get()]);
-      seats = (s.exists && s.data().seats) || []; a.docs.forEach(d => { acc[d.data().seat] = d.id; });
+      seats = (s.exists && s.data().seats) || []; a.docs.forEach(d => { acc[d.data().seat] = d.id; if (d.data().self && d.data().name) accNm[d.data().seat] = d.data().name; });
+      try { inv = (await db.collection('invites').get()).docs.map(d => d.id); } catch (e) { invOk = false; }
     } catch (e) { openModal(`<h2>Comisión y datos</h2><div class="banner">No se pudo leer la configuración (${esc(e.code || e.message)}).</div><div class="row"><button class="btn" id="mX">Cerrar</button></div>`); $('#mX').onclick = () => closeModal(); return; }
-    const nm = id => (seats.find(x => x.id === id) || {}).name || '';
+    const nm = id => (seats.find(x => x.id === id) || {}).name || accNm[id] || '';
     openModal(`<h2>Comisión y datos</h2>
       <div class="stack" style="gap:8px"><b>Quién evalúa la Fase 3</b>
         <span class="hint">Cada integrante de la comisión entra con su cuenta de Google y queda fijo en su puesto. La Fase 2 no tiene comisión: solo la ves tú.</span>
         ${SEATS.map(([id, label]) => `<div class="acc-row" data-seat="${id}"><span>${label}</span><input type="text" data-k="name" value="${esc(nm(id))}" placeholder="Nombre" aria-label="Nombre de ${label}">${id === 'doc' ? `<span class="hint">${esc(window.PANEL.email)}</span>` : `<input type="text" inputmode="email" autocapitalize="off" spellcheck="false" data-k="mail" value="${esc(acc[id] || '')}" placeholder="correo@duoc.cl" aria-label="Correo de ${label}">`}</div>`).join('')}
         <div class="row"><button class="btn primary" id="mSave">Guardar evaluadores</button><span class="hint" id="mMsg" aria-live="polite"></span></div></div>
+      <div class="stack" style="gap:8px"><b>Ingreso de la comisión con código</b>
+        <span class="hint">${invOk ? 'Con un código, cada integrante entra con su cuenta de Google, elige su puesto y escribe su nombre, sin que tengas que anotar su correo. Entrégalo solo a la comisión y desactívalo al terminar: quien lo tenga puede ver el panel de la Fase 3.' : 'Todavía no está habilitado: faltan las reglas nuevas de Firestore. Mientras tanto, agrega arriba el correo de cada integrante.'}</span>
+        ${invOk ? `<div class="row"><input type="text" id="mInv" value="${esc(inv[0] || '')}" placeholder="Sin código activo" autocomplete="off" spellcheck="false" aria-label="Código de invitación" style="flex:0 1 170px;text-transform:uppercase;letter-spacing:.08em"><button class="btn sm" id="mInvGen">Generar</button><button class="btn" id="mInvSave">Activar código</button>${inv.length ? '<button class="btn ghost" id="mInvOff">Desactivar</button>' : ''}</div>
+        <span class="hint" id="mInvMsg" aria-live="polite">${inv.length ? 'Código activo. Dirección del panel: ' + esc(location.origin + location.pathname) : 'No hay código activo: solo entran los correos de la lista.'}</span>` : ''}</div>
       <div class="stack" style="gap:8px"><b>Datos del panel</b>
         <label class="field" style="flex-wrap:wrap">Cargar o actualizar equipos y expedientes <input type="file" id="mSeed" accept=".json,application/json"></label>
         <span class="hint" id="mProg">Usa el archivo de datos que te entrega Claude. No borra evaluaciones, apuntes ni horarios.</span>
@@ -187,6 +246,18 @@
         <span class="hint" id="mKeyMsg" aria-live="polite"></span></div>
       <div class="row" style="justify-content:space-between"><span class="hint">${esc(window.PANEL.email)}</span><span class="row"><button class="btn" id="mOut">Cerrar sesión</button><button class="btn" id="mX">Volver al panel</button></span></div>`);
     $('#mX').onclick = () => closeModal(); $('#mOut').onclick = signOut;
+    if ($('#mInvSave')) {
+      const im = $('#mInvMsg');
+      const wipe = async () => { const c = await db.collection('invites').get(); for (const d of c.docs) await d.ref.delete(); };
+      $('#mInvGen').onclick = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r = new Uint32Array(8); crypto.getRandomValues(r); $('#mInv').value = [...r].map(n => A[n % A.length]).join(''); im.textContent = 'Presiona "Activar código" para que empiece a funcionar.'; };
+      $('#mInvSave').onclick = async () => {
+        const c = $('#mInv').value.trim().toUpperCase();
+        if (!/^[A-Z0-9]{6,20}$/.test(c)) { im.textContent = 'El código debe tener entre 6 y 20 letras o números, sin espacios.'; return; }
+        try { await wipe(); await db.doc('invites/' + c).set({ at: Date.now() }); $('#mInv').value = c; im.textContent = 'Código activo: ' + c + '. Entrégalo a la comisión junto con la dirección ' + location.origin + location.pathname; }
+        catch (e) { im.textContent = 'No se pudo activar (' + (e.code || e.message) + ').'; }
+      };
+      if ($('#mInvOff')) $('#mInvOff').onclick = async () => { try { await wipe(); $('#mInv').value = ''; im.textContent = 'Código desactivado. Quienes ya entraron siguen en la lista hasta que borres su correo.'; } catch (e) { im.textContent = 'No se pudo desactivar (' + (e.code || e.message) + ').'; } };
+    }
     const brMsg = () => { $('#mBridgeMsg').textContent = BR.on ? (BR.ok ? 'Conectado' + (BR.info && BR.info.claude ? ': ' + BR.info.claude : '') + '.' : 'No se detecta el puente. Revisa que esté abierto en la Terminal.') : 'Desactivado.'; };
     $('#mBridge').onchange = async ev => { BR.on = ev.target.checked; lsSet('bridge', BR.on ? '1' : '0'); $('#mBridgeMsg').textContent = BR.on ? 'Buscando el puente…' : 'Desactivado.'; await ping(2500); brMsg(); };
     $('#mBridgeTest').onclick = async () => { if (!BR.on) { $('#mBridgeMsg').textContent = 'Marca primero la casilla.'; return; } $('#mBridgeMsg').textContent = 'Buscando el puente…'; await ping(2500); brMsg(); };
@@ -218,6 +289,8 @@
         const cur = await db.collection('access').get();
         for (const d of cur.docs) if (!want.has(d.id)) await db.doc('access/' + d.id).delete();
         for (const [mail, v] of want) await db.doc('access/' + mail).set(v);
+        /* puestos ocupados: así nadie que entre con código toma un puesto que ya asignaste */
+        try { const bySeat = {}; want.forEach((v, mail) => { bySeat[v.seat] = mail; }); for (const [id] of CSEATS) { if (bySeat[id]) await db.doc('claims/' + id).set({ mail: bySeat[id], at: Date.now() }); else await db.doc('claims/' + id).delete(); } } catch (e) { /* reglas nuevas aún sin publicar */ }
         msg.textContent = want.size ? `Guardado. ${want.size} ${want.size === 1 ? 'persona puede' : 'personas pueden'} entrar además de ti.` : 'Guardado. Nadie más tiene acceso por ahora.';
       } catch (e) { msg.textContent = 'No se pudo guardar (' + (e.code || e.message) + ').'; }
       $('#mSave').disabled = false;
@@ -371,51 +444,108 @@
     const s = (i, o) => run(i, o, false); s.json = (i, o) => run(i, o, true); s.limits = async () => ({}); return s;
   }
 
-  /* ---------- dictado con el reconocimiento de voz del navegador ---------- */
+  /* ---------- dictado con el reconocimiento de voz del navegador ----------
+     Una vez que empezó a escuchar no se rinde: si el navegador lo corta (silencio, cambio de pestaña, red),
+     vuelve a abrirlo solo hasta que la persona presione Detener. */
   function makeDictation() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return null;
-    let rec = null, want = false, state = 'idle', restarts = [];
+    let rec = null, want = false, state = 'idle', live = false, begun = false, denied = false, fails = 0, lastStart = 0, lastErr = '', lang = '', retryT = null, pend = null, warned = false;
     const hF = [], hP = [], hS = [];
     const sub = (arr, h) => { arr.push(h); return () => { const i = arr.indexOf(h); if (i >= 0) arr.splice(i, 1); }; };
     const set = (s, reason, detail) => { state = s; hS.forEach(h => h({ state: s, reason, detail })); };
+    const later = ms => { clearTimeout(retryT); retryT = setTimeout(open, ms); };
+    function close(reason, detail) {
+      clearTimeout(retryT); want = false; live = false; set('idle', reason, detail);
+      if (pend) { const p = pend; pend = null; if (begun) p.res(); else p.rej({ code: denied ? 'not_granted' : 'upstream_error', message: 'No se pudo abrir el micrófono' }); }
+    }
+    function open() {
+      if (!want || live) return;
+      const r = new SR(); rec = r;
+      r.lang = lang === 'es' ? 'es-CL' : (lang || navigator.language || 'es-CL'); r.continuous = true; r.interimResults = true;
+      r.onstart = () => {
+        if (r !== rec) return; live = true; lastStart = Date.now();
+        const back = warned; warned = false; if (!begun || state !== 'listening' || back) set('listening', begun && back ? 'resumed' : undefined);
+        begun = true; if (pend) { const p = pend; pend = null; p.res(); }
+      };
+      r.onresult = e => {
+        if (r !== rec) return; fails = 0;
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const x = e.results[i];
+          if (x.isFinal) { const t = x[0].transcript.trim(); if (t) hF.forEach(h => h({ text: ' ' + t })); } else interim += x[0].transcript;
+        }
+        hP.forEach(h => h({ text: interim }));
+      };
+      r.onerror = e => { if (r !== rec) return; if (e.error === 'not-allowed' || e.error === 'service-not-allowed') denied = true; else if (e.error !== 'no-speech' && e.error !== 'aborted') lastErr = e.error; };
+      r.onend = () => {
+        if (r !== rec) return; live = false;
+        hP.forEach(h => h({ text: '' }));
+        if (!want) return close('stopped');
+        if (denied) return close('not_granted');
+        fails = (lastStart && Date.now() - lastStart > 4000) ? 0 : fails + 1;
+        if (!begun && fails >= 4) return close('upstream_error', lastErr);
+        if (begun && fails === 4) { warned = true; set('listening', 'retrying', lastErr || (document.hidden ? 'hidden' : '')); }
+        later(fails ? Math.min(5000, 500 * fails) : 0);
+      };
+      try { r.start(); }
+      catch (e) { if (!begun) { fails++; if (fails >= 4) return close('upstream_error', String(e && e.name || e)); } later(2000); }
+    }
     function start(opts) {
       return new Promise((res, rej) => {
-        if (state === 'listening') return res();
-        want = true; restarts = []; set('starting');
-        rec = new SR(); const lang = opts && opts.language;
-        rec.lang = lang === 'es' ? 'es-CL' : (lang || navigator.language || 'es-CL'); rec.continuous = true; rec.interimResults = true;
-        let begun = false, denied = false, lastErr = '';
-        rec.onstart = () => { if (!begun) { begun = true; set('listening'); res(); } };
-        rec.onresult = e => {
-          let interim = '';
-          for (let i = e.resultIndex; i < e.results.length; i++) {
-            const r = e.results[i];
-            if (r.isFinal) { const t = r[0].transcript.trim(); if (t) hF.forEach(h => h({ text: ' ' + t })); } else interim += r[0].transcript;
-          }
-          hP.forEach(h => h({ text: interim }));
-        };
-        rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { denied = true; want = false; } else if (e.error !== 'no-speech' && e.error !== 'aborted') lastErr = e.error; };
-        rec.onend = () => {
-          hP.forEach(h => h({ text: '' }));
-          if (want) { /* el navegador corta tras un silencio: se retoma solo */
-            const now = Date.now(); restarts = restarts.filter(t => now - t < 10000); restarts.push(now);
-            if (restarts.length <= 3) { try { rec.start(); return; } catch (e) { /* cae al cierre */ } }
-          }
-          const failed = want; want = false;
-          set('idle', denied ? 'not_granted' : failed ? 'upstream_error' : 'stopped', failed ? lastErr : '');
-          if (!begun) rej({ code: denied ? 'not_granted' : 'upstream_error', message: 'No se pudo abrir el micrófono' });
-        };
-        try { rec.start(); } catch (e) { want = false; set('idle', 'upstream_error'); rej({ code: 'upstream_error', message: String(e) }); }
+        if (state !== 'idle') return res();
+        want = true; begun = false; denied = false; warned = false; fails = 0; lastErr = ''; lastStart = 0; lang = (opts && opts.language) || '';
+        pend = { res, rej }; set('starting'); open();
       });
     }
     function stop() {
       return new Promise(res => {
-        if (state === 'idle' || !rec) return res();
-        want = false; set('finishing'); rec.addEventListener('end', () => res(), { once: true });
-        try { rec.stop(); } catch (e) { res(); }
+        if (state === 'idle') return res();
+        want = false; clearTimeout(retryT);
+        if (!live || !rec) { close('stopped'); return res(); }
+        set('finishing'); const r = rec; r.addEventListener('end', () => res(), { once: true });
+        try { r.stop(); } catch (e) { close('stopped'); res(); }
       });
     }
+    /* al volver a la pestaña o recuperar la red, se reabre de inmediato */
+    const wake = () => { if (want && !live && !document.hidden) { fails = Math.min(fails, 3); later(150); } };
+    document.addEventListener('visibilitychange', wake); window.addEventListener('focus', wake); window.addEventListener('online', wake);
     return { start, stop, active: () => state !== 'idle', onFinal: h => sub(hF, h), onPartial: h => sub(hP, h), onState: h => sub(hS, h) };
+  }
+
+  /* ---------- grabación del audio en este computador ----------
+     Sigue grabando aunque la pestaña quede en segundo plano. El archivo no se sube a ninguna parte: se descarga al detener. */
+  function makeRecorder() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return null;
+    let mr = null, stream = null, chunks = [], t0 = 0, label = '', done = null, last = null;
+    const hS = [];
+    const emit = (state, extra) => hS.forEach(h => h(Object.assign({ state }, extra || {})));
+    const stamp = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+    function download(o) { const a = document.createElement('a'); a.href = o.url; a.download = o.filename; document.body.appendChild(a); a.click(); a.remove(); }
+    function finish() {
+      const type = (mr && mr.mimeType) || 'audio/webm'; const blob = new Blob(chunks, { type }); chunks = [];
+      try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { /* ya cerrado */ }
+      const secs = Math.round((Date.now() - t0) / 1000);
+      if (last && last.url) { try { URL.revokeObjectURL(last.url); } catch (e) { /* nada */ } }
+      last = blob.size ? { url: URL.createObjectURL(blob), filename: `audio_${label || 'presentacion'}_${stamp(new Date(t0))}.${/mp4/.test(type) ? 'm4a' : 'webm'}`, secs, bytes: blob.size } : null;
+      mr = null; stream = null;
+      if (last) download(last);
+      emit('idle', { file: last });
+      if (done) { const f = done; done = null; f(last); }
+    }
+    async function start(name) {
+      if (mr) return;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+      mr = new MediaRecorder(stream, Object.assign({ audioBitsPerSecond: 32000 }, mime ? { mimeType: mime } : {}));
+      chunks = []; t0 = Date.now(); label = String(name || '').replace(/[^\w-]+/g, '_');
+      mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.onstop = finish; mr.onerror = () => { try { mr.stop(); } catch (e) { finish(); } };
+      stream.getAudioTracks().forEach(t => { t.onended = () => { if (mr && mr.state !== 'inactive') { try { mr.stop(); } catch (e) { finish(); } } }; });
+      mr.start(5000); emit('recording');
+    }
+    function stop() { return new Promise(res => { if (!mr) return res(last); done = res; try { mr.stop(); } catch (e) { finish(); } }); }
+    window.addEventListener('beforeunload', e => { if (mr) { e.preventDefault(); e.returnValue = ''; } });
+    return { start, stop, active: () => !!mr, seconds: () => mr ? Math.round((Date.now() - t0) / 1000) : 0, last: () => last, again: () => { if (last) download(last); }, onState: h => { hS.push(h); } };
   }
 
   /* ---------- descargas ---------- */
