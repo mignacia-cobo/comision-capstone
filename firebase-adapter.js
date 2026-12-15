@@ -129,7 +129,7 @@
       mode: 'web', owner, seat: owner ? 'doc' : seat, email, name: (!owner && seatNm) || user.displayName || email, tab: Math.random().toString(36).slice(2, 10),
       get engine() { if (!owner) return 'none'; const o = ownEngine(); return o === 'manual' && ENG.key ? 'mixed' : o; },
       get askEngine() { return owner ? askEngine() : 'manual'; },
-      get hint() { const o = ownEngine(); let h = o === 'local' ? 'Claude responde aquí mismo, con tu sesión de Claude Code en este computador.' : o === 'api' ? 'Claude responde aquí mismo, con la clave de la API.' : 'Cada consulta abre una ventana para copiarla a tu sesión de Claude y pegar la respuesta.'; if (ENG.key && o !== 'api') h += ' Las consultas de la comisión se responden solas con la clave.'; return h; }
+      get hint() { return ''; }
     };
     if (owner && BR.on) ping(1500);
     if (owner) watchAccess();
@@ -137,7 +137,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215c';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215d';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -238,7 +238,7 @@
         <span class="hint" id="mInvMsg" aria-live="polite">${inv.length ? 'Código activo. Dirección del panel: ' + esc(location.origin + location.pathname) : 'No hay código activo: solo entran los correos de la lista.'}</span>` : ''}</div>
       <div class="stack" style="gap:8px"><b>Datos del panel</b>
         <label class="field" style="flex-wrap:wrap">Cargar o actualizar equipos y expedientes <input type="file" id="mSeed" accept=".json,application/json"></label>
-        <span class="hint" id="mProg">Usa el archivo de datos que te entrega Claude. No borra evaluaciones, apuntes ni horarios.</span>
+        <span class="hint" id="mProg">Usa el archivo de datos del panel. No borra evaluaciones, apuntes ni horarios.</span>
         <div class="row"><button class="btn" id="mBackup">Descargar respaldo de las evaluaciones</button></div></div>
       <div class="stack" style="gap:8px"><b>Claude con tu sesión, en este computador</b>
         <span class="hint">Con Claude Code instalado, tus consultas (briefing, preguntas, niveles, feedback) se responden aquí mismo con tu sesión, sin copiar y pegar. Abre la Terminal, ejecuta <code>node ~/Desktop/comision-capstine/puente-claude.js</code> y déjala abierta mientras evalúas. La primera vez, Chrome puede pedirte permiso para que esta página se conecte con tu computador.</span>
@@ -350,7 +350,7 @@
         const text = $('#manualAnswer').value.trim();
         if (!text) return err('Pega primero la respuesta de Claude.');
         let val;
-        if (json) { try { val = parseLoose(text); } catch (e) { return err('La respuesta no trae los datos completos. Copia el mensaje entero de Claude (con el botón de copiar del mensaje) y pégalo de nuevo.'); } }
+        if (json) { try { val = parseLoose(text); } catch (e) { return err('La respuesta no trae los datos completos. Copia el mensaje entero de la respuesta (con el botón de copiar del mensaje) y pégalo de nuevo.'); } }
         else val = { text, truncated: false };
         done = true; closeModal(true); resolve(val);
       };
@@ -440,7 +440,7 @@
             let ev; try { ev = JSON.parse(line.slice(5)); } catch (e) { continue; }
             if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') { text += ev.delta.text; if (opts.onText) opts.onText({ text, delta: ev.delta.text }); }
             else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason === 'max_tokens') truncated = true;
-            else if (ev.type === 'error') throw fail('api', 'Claude interrumpió la respuesta' + (ev.error && ev.error.message ? ': ' + ev.error.message.slice(0, 140) : '.'));
+            else if (ev.type === 'error') throw fail('api', 'Se interrumpió la respuesta' + (ev.error && ev.error.message ? ': ' + ev.error.message.slice(0, 140) : '.'));
           }
         }
       } catch (e) { if (e && e.name === 'AbortError') throw { code: 'cancelled', message: 'cancelada', text }; if (e && e.code) { e.text = text; throw e; } throw Object.assign(fail('network', 'Se cortó la conexión con Claude.'), { text }); }
