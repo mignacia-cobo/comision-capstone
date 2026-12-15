@@ -140,7 +140,7 @@
     const services = { db, user: userSvc(user, owner), sample: owner ? pickSample() : null, dictation: makeDictation(), recorder: makeRecorder(), downloads };
     window.claude = { use: n => Promise.resolve(services[n] || null) };
     if (started) return; started = true;
-    const s = document.createElement('script'); s.src = 'app.js?v=20261215y';
+    const s = document.createElement('script'); s.src = 'app.js?v=20261215z';
     s.onload = () => { gate.hidden = true; $('#app').hidden = false; document.body.classList.add('web', owner ? 'is-owner' : 'is-member'); engClass(); topButton(); const jn = lsGet('joinNote'); if (jn) { lsSet('joinNote', ''); const sy = $('#sync'); if (sy) sy.textContent = jn; } };
     s.onerror = () => gateError({ message: 'No se pudo cargar app.js.' });
     document.body.appendChild(s);
@@ -431,7 +431,7 @@
   }
   function apiSample(key) {
     const MODELS = { quick: 'claude-haiku-5-5', default: 'claude-sonnet-5-5', complex: 'claude-opus-5-5' };
-    let NOTHINK = true;
+    const NOTHINK = {}; /* por modelo: false si no acepta responder sin razonamiento previo */
     async function run(input, opts, json) {
       opts = opts || {};
       const turns = typeof input === 'string' ? [{ role: 'user', content: input }] : input.map(t => ({ role: t.role, content: t.content }));
@@ -448,8 +448,9 @@
       });
       let r;
       try {
-        r = await call(NOTHINK ? { type: 'between_tools' } : null);
-        if (r.status === 400 && NOTHINK) { NOTHINK = false; r = await call(null); }
+        const mdl = MODELS[opts.modelTier] || MODELS.default;
+        r = await call(NOTHINK[mdl] === false ? null : { type: 'between_tools' });
+        if (r.status === 400 && NOTHINK[mdl] !== false) { NOTHINK[mdl] = false; r = await call(null); }
       } catch (e) { throw e && e.name === 'AbortError' ? { code: 'cancelled', message: 'cancelada' } : fail('network', 'No se pudo conectar con Claude. Revisa tu conexión.'); }
       if (!r.ok) {
         let msg = ''; try { msg = ((await r.json()).error || {}).message || ''; } catch (e) { /* sin detalle */ }
